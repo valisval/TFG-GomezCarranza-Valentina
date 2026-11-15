@@ -16,19 +16,23 @@ credentials_exception = HTTPException(
 
 
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
-    email = decode_access_token(token)
-    if email is None:
+    claims = decode_access_token(token)
+    if claims is None:
         raise credentials_exception
 
-    user = db.query(User).filter(User.email == email).first()
-    if user is None or not user.is_active:
+    user = db.get(User, claims.user_id)
+    # token_version distinta = token anterior a un cambio de contrasena; sin activar = no puede operar
+    if user is None or not user.is_active or user.activation_pending or user.token_version != claims.version:
         raise credentials_exception
 
     return user
 
 
 def require_roles(*allowed_roles: str):
-    """Dependency factory para restringir un endpoint a determinados roles."""
+    """Lista blanca de roles por endpoint (por nombre de rol, nunca por id).
+
+    Cualquier otro rol, incluido "Sin rol", recibe 403.
+    """
 
     def dependency(current_user: User = Depends(get_current_user)) -> User:
         if current_user.role.name not in allowed_roles:
@@ -38,4 +42,6 @@ def require_roles(*allowed_roles: str):
             )
         return current_user
 
+    # Marca para el test que verifica que ningun endpoint quede sin lista de roles.
+    dependency.allowed_roles = frozenset(allowed_roles)
     return dependency

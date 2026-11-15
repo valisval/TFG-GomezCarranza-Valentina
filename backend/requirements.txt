@@ -8,8 +8,10 @@ python-jose[cryptography]==3.3.0
 passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
 python-multipart==0.0.9
+Pillow==10.4.0  # verifica que las imagenes adjuntas se decodifiquen
 python-dotenv==1.0.1
 alembic==1.13.2
+tzdata==2024.1  # base de zonas horarias (necesaria en Windows)
 
 # Testing
 pytest==8.2.2

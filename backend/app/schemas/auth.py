@@ -1,28 +1,33 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
+
+# bcrypt solo usa los primeros 72 bytes: se rechaza mas largo en vez de truncar en silencio.
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 72
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str  # el login no valida longitud para no dejar afuera cuentas existentes
 
 
-class RegisterRequest(BaseModel):
-    email: EmailStr
-    password: str
-    full_name: str
-    role_id: int
+class ResetPasswordRequest(BaseModel):
+    """Elegir la contrasena con el token recibido por correo (activacion de cuenta o cambio de contrasena)."""
 
-
-class RefreshRequest(BaseModel):
-    refresh_token: str
+    token: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH)
 
 
 class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
 
-class ForgotPasswordResponse(BaseModel):
+class MessageResponse(BaseModel):
     message: str
+
+
+class PasswordChangeRequested(BaseModel):
+    message: str
+    email_masked: str
 
 
 class Token(BaseModel):

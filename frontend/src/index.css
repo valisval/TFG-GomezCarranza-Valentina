@@ -2,6 +2,119 @@
 @tailwind components;
 @tailwind utilities;
 
-body {
-  @apply bg-slate-50 text-slate-900;
+/* Tokens del sistema de diseño (design-reference/Sistema de diseño.dc.html).
+   Los colores son canales RGB para poder usar opacidad en Tailwind (bg-prussian/60). */
+:root {
+  --af-prussian: 14 28 54; /* #0E1C36 primario: barra lateral, botones, titulos y texto */
+  --af-prussian-700: 27 44 77; /* #1B2C4D hover del primario */
+  --af-ice: 175 203 255; /* #AFCBFF acento: item activo, seleccion, anillo de foco */
+  --af-cyan: 215 249 255; /* #D7F9FF superficie fria: encabezados, hover de secundarios */
+  --af-ivory: 249 251 242; /* #F9FBF2 fondo de pagina */
+  --af-linen: 255 237 225; /* #FFEDE1 acento calido: avisos, avatar, pendiente */
+  --af-linen-ink: 91 58 30; /* #5B3A1E texto sobre linen */
+  --af-linen-line: 246 217 196; /* #F6D9C4 borde de tarjeta linen */
+
+  --af-ink: 14 28 54; /* texto = prussian */
+  --af-ink-muted: 74 88 114; /* #4A5872 texto secundario */
+  --af-sidebar-muted: 195 207 227; /* #C3CFE3 texto inactivo en la barra lateral */
+  --af-line: 220 227 238; /* #DCE3EE bordes */
+  --af-link: 43 74 126; /* #2B4A7E */
+  --af-field-border: 198 208 222; /* #C6D0DE borde de inputs */
+  --af-placeholder: 122 134 155; /* #7A869B */
+
+  /* Estados. Los puntos/iconos cumplen 3:1 contra blanco y contra su propia pastilla (ver README, "Contraste"). */
+  --af-pending-fg: 138 74 11; /* #8A4A0B */
+  --af-pending-bg: 255 237 225; /* #FFEDE1 */
+  --af-pending-dot: 200 117 30; /* #C8751E (era #E08A2E: 2,68:1) */
+  --af-approved-fg: 29 107 71; /* #1D6B47 */
+  --af-approved-bg: 226 245 234; /* #E2F5EA */
+  --af-approved-dot: 46 154 103; /* #2E9A67 (era #2F9E6A: 2,97:1 sobre su pastilla) */
+  --af-rejected-fg: 163 38 46; /* #A3262E */
+  --af-rejected-bg: 253 231 233; /* #FDE7E9 */
+  --af-rejected-dot: 217 67 78; /* #D9434E */
+  --af-rejected-700: 134 29 36; /* #861D24 hover del boton de peligro */
+  --af-error-fg: 159 29 29; /* #9F1D1D */
+  --af-error-bg: 255 241 240; /* #FFF1F0 */
+  --af-error-line: 243 183 178; /* #F3B7B2 */
+}
+
+@layer base {
+  html,
+  body {
+    @apply bg-ivory font-sans text-ink antialiased;
+  }
+
+  a {
+    @apply text-link hover:text-prussian;
+  }
+
+  ::placeholder {
+    @apply text-placeholder;
+  }
+
+  /* Foco del diseño: anillo Ice + borde Prussian en campos; contorno Prussian en el resto */
+  input:focus,
+  textarea:focus,
+  select:focus {
+    outline: none;
+    border-color: rgb(var(--af-prussian));
+    box-shadow: 0 0 0 3px rgb(var(--af-ice));
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible {
+    outline: 2px solid rgb(var(--af-prussian));
+    outline-offset: 2px;
+  }
+
+  aside a:focus-visible,
+  aside button:focus-visible {
+    outline-color: rgb(var(--af-ice));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+}
+
+@layer components {
+  /* Botones: altura 44px, radio 10px, foco con contorno de 2px, deshabilitado al 45% */
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger {
+    @apply inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-control px-5 text-body font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45;
+  }
+
+  .btn-primary {
+    @apply bg-prussian text-white hover:bg-prussian-700 hover:text-white;
+  }
+
+  .btn-secondary {
+    @apply border border-prussian bg-white text-prussian hover:bg-cyan hover:text-prussian;
+  }
+
+  .btn-danger {
+    @apply bg-rejected-fg text-white hover:bg-rejected-700 hover:text-white;
+  }
+
+  /* Vidrio: solo sobre imagen (saludo del Inicio y panel de marca del login). Ivory 62%, desenfoque 16px. */
+  .glass {
+    @apply rounded-hero border border-white/55 bg-ivory/[.62] shadow-glass;
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    backdrop-filter: blur(16px) saturate(140%);
+  }
+
+  /* Sin soporte de backdrop-filter se usa una capa casi opaca para mantener el contraste del texto */
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .glass {
+      @apply bg-ivory/[.94];
+    }
+  }
 }

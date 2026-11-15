@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 
+import { Link } from "react-router-dom";
+
 import { listAbsences } from "../api/absences";
+import { listAreas } from "../api/areas";
+import { PATHS } from "../config/routes.js";
 
 const STATUS_LABELS = {
   pending: "Pendiente",
@@ -15,13 +19,14 @@ const STATUS_STYLES = {
 };
 
 const initialFilters = {
-  area: "",
+  area_id: "",
   status_filter: "",
   search: "",
 };
 
 export default function History() {
   const [absences, setAbsences] = useState([]);
+  const [areas, setAreas] = useState([]);
   const [filters, setFilters] = useState(initialFilters);
   const [error, setError] = useState("");
 
@@ -36,6 +41,7 @@ export default function History() {
 
   useEffect(() => {
     loadAbsences(initialFilters);
+    listAreas().then(setAreas).catch(() => {});
   }, []);
 
   const handleFilterChange = (event) => {
@@ -50,7 +56,12 @@ export default function History() {
 
   return (
     <div>
-      <h1 className="mb-6 text-2xl font-semibold text-slate-900">Historial de ausencias</h1>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <h1 className="text-2xl font-semibold text-slate-900">Ausencias</h1>
+        <Link to={PATHS.ausenciasNueva} className="btn-primary">
+          Registrar ausencia
+        </Link>
+      </div>
 
       <form
         onSubmit={handleSubmit}
@@ -58,13 +69,19 @@ export default function History() {
       >
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-500">Area</label>
-          <input
-            name="area"
-            value={filters.area}
+          <select
+            name="area_id"
+            value={filters.area_id}
             onChange={handleFilterChange}
             className="rounded-md border border-slate-300 px-3 py-1.5 text-sm"
-            placeholder="Ej: Logistica"
-          />
+          >
+            <option value="">Todas</option>
+            {areas.map((area) => (
+              <option key={area.id} value={area.id}>
+                {area.name}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div>
@@ -97,7 +114,7 @@ export default function History() {
 
         <button
           type="submit"
-          className="rounded-md bg-primary-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-primary-700"
+          className="btn-primary"
         >
           Filtrar
         </button>
@@ -114,6 +131,7 @@ export default function History() {
               <th className="px-4 py-3 text-left font-medium text-slate-500">Tipo</th>
               <th className="px-4 py-3 text-left font-medium text-slate-500">Periodo</th>
               <th className="px-4 py-3 text-left font-medium text-slate-500">Estado</th>
+              <th className="px-4 py-3 text-right font-medium text-slate-500">Detalle</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -134,11 +152,16 @@ export default function History() {
                     {STATUS_LABELS[absence.status]}
                   </span>
                 </td>
+                <td className="px-4 py-3 text-right">
+                  <Link to={`${PATHS.ausencias}/${absence.id}`} className="font-medium text-primary-700 hover:underline">
+                    Ver detalle
+                  </Link>
+                </td>
               </tr>
             ))}
             {absences.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-6 text-center text-slate-400">
+                <td colSpan={6} className="px-4 py-6 text-center text-slate-400">
                   No se encontraron ausencias con los filtros seleccionados
                 </td>
               </tr>

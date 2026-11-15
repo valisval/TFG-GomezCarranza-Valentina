@@ -10,3 +10,6 @@ export const getEmployee = (id) => api.get(`/employees/${id}`).then((res) => res
 
 export const updateEmployee = (id, payload) =>
   api.put(`/employees/${id}`, payload).then((res) => res.data);
+
+export const getEmployeeBalance = (id, params) =>
+  api.get(`/employees/${id}/balance`, { params }).then((res) => res.data);

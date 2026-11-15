@@ -1,10 +1,15 @@
+import { Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 
-import AuthField from "../../components/auth/AuthField.jsx";
-import AuthLayout from "../../components/auth/AuthLayout.jsx";
-import { EyeIcon, EyeOffIcon } from "../../components/icons/EyeIcon.jsx";
+import LoginLayout from "../../components/auth/LoginLayout.jsx";
+import Field from "../../components/common/Field.jsx";
+import Alert from "../../components/ui/Alert.jsx";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { apiErrorMessage } from "../../utils/errors.js";
+
+const loginInput =
+  "h-[46px] w-full rounded-control border border-field bg-white px-3.5 text-[15px] text-ink placeholder:text-placeholder focus:border-prussian focus:outline-none focus:ring-[3px] focus:ring-ice";
 
 export default function Login() {
   const { login, isAuthenticated } = useAuth();
@@ -17,7 +22,7 @@ export default function Login() {
   const [submitting, setSubmitting] = useState(false);
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/" replace />;
   }
 
   const handleSubmit = async (event) => {
@@ -26,74 +31,74 @@ export default function Login() {
     setSubmitting(true);
     try {
       await login(email, password);
-      navigate("/dashboard");
+      navigate("/");
     } catch (err) {
-      setError(err.response?.data?.detail || "No se pudo iniciar sesion");
+      setError(apiErrorMessage(err, "No se pudo iniciar sesión"));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <AuthLayout
-      title="Inicia sesion"
-      subtitle="Ingresa tus credenciales para continuar"
-      footer="AbsenceFlow Logistics Platform © 2025"
-    >
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <AuthField
-          label="Email"
-          id="email"
-          type="email"
-          required
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          placeholder="m@admin.com"
-        />
+    <LoginLayout>
+      <h1 className="mb-1.5 font-display text-h1 text-ink">Iniciá sesión</h1>
+      <p className="mb-7 text-[15px] text-ink-muted">Ingresá tus credenciales para continuar.</p>
 
-        <div>
-          <AuthField
-            label="Contraseña"
+      <form onSubmit={handleSubmit} noValidate={false}>
+        <Field label="Email" htmlFor="email" className="mb-[18px]">
+          <input
+            id="email"
+            name="email"
+            type="email"
+            required
+            autoComplete="username"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="nombre@empresa.com"
+            className={loginInput}
+          />
+        </Field>
+
+        <div className="mb-1.5 flex items-baseline justify-between">
+          <label htmlFor="password" className="text-small font-bold text-ink">
+            Contraseña
+          </label>
+          <Link to="/forgot-password" className="text-small font-bold text-link underline-offset-2 hover:text-prussian hover:underline">
+            ¿Olvidaste tu contraseña?
+          </Link>
+        </div>
+        <div className="relative mb-6">
+          <input
             id="password"
+            name="password"
             type={showPassword ? "text" : "password"}
             required
+            autoComplete="current-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            rightElement={
-              <button
-                type="button"
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600"
-                aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-              >
-                {showPassword ? <EyeOffIcon className="h-4 w-4" /> : <EyeIcon className="h-4 w-4" />}
-              </button>
-            }
+            className={`${loginInput} pr-12`}
           />
-          <div className="mt-1.5 text-right">
-            <Link to="/forgot-password" className="text-xs font-medium text-primary-700 hover:underline">
-              ¿Olvidaste tu contraseña?
-            </Link>
-          </div>
+          <button
+            type="button"
+            onClick={() => setShowPassword((value) => !value)}
+            aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+            aria-pressed={showPassword}
+            className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-cyan hover:text-prussian"
+          >
+            {showPassword ? <EyeOff size={19} strokeWidth={2} aria-hidden="true" /> : <Eye size={19} strokeWidth={2} aria-hidden="true" />}
+          </button>
         </div>
 
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && (
+          <Alert variant="error" className="mb-4">
+            {error}
+          </Alert>
+        )}
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full rounded-md bg-primary-900 px-4 py-2 text-sm font-medium text-white hover:bg-primary-800 disabled:opacity-60"
-        >
+        <button type="submit" disabled={submitting} className="btn-primary h-12 w-full text-[15px]">
           {submitting ? "Ingresando..." : "Ingresar al sistema"}
         </button>
-
-        <p className="text-center text-sm text-slate-500">
-          ¿No tenes cuenta?{" "}
-          <Link to="/register" className="font-semibold text-primary-700 hover:underline">
-            Registrate
-          </Link>
-        </p>
       </form>
-    </AuthLayout>
+    </LoginLayout>
   );
 }

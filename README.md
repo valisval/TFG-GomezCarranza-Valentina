@@ -100,6 +100,11 @@ ACCESS_TOKEN_EXPIRE_MINUTES=30
 ENVIRONMENT=development
 DEBUG=True
 ALLOWED_ORIGINS=http://localhost:5173
+
+# Documentación adjunta (certificados)
+ATTACHMENTS_DIR=storage/attachments   # relativa a backend/, o ruta absoluta
+ATTACHMENT_MAX_MB=3
+ATTACHMENTS_MAX_PER_ABSENCE=3
 ```
 
 Ejecutar las migraciones:
@@ -158,19 +163,22 @@ La aplicación estará disponible en: `http://localhost:5173`
 | Módulo | Método | Endpoint | Descripción |
 |--------|--------|----------|-------------|
 | **Auth** | POST | `/api/v1/auth/login` | Inicio de sesión |
-| **Auth** | POST | `/api/v1/auth/register` | Registro de usuario |
 | **Auth** | POST | `/api/v1/auth/refresh` | Renovar token JWT |
 | **Ausencias** | GET | `/api/v1/absences` | Listar ausencias con filtros |
 | **Ausencias** | POST | `/api/v1/absences` | Registrar nueva ausencia |
 | **Ausencias** | GET | `/api/v1/absences/{id}` | Obtener detalle de ausencia |
 | **Ausencias** | PUT | `/api/v1/absences/{id}` | Actualizar ausencia |
-| **Validaciones** | GET | `/api/v1/validations` | Listar validaciones pendientes |
-| **Validaciones** | PUT | `/api/v1/validations/{id}/approve` | Aprobar solicitud |
-| **Validaciones** | PUT | `/api/v1/validations/{id}/reject` | Rechazar solicitud |
-| **Reportes** | GET | `/api/v1/reports/summary` | Resumen general de KPIs |
+| **Ausencias** | GET | `/api/v1/me/absences/{id}` | Detalle de una ausencia propia |
+| **Adjuntos** | POST | `/api/v1/absences/{id}/attachments` | Subir un archivo (PDF/JPG/PNG, máx. 3 MB, hasta 3 por ausencia) |
+| **Adjuntos** | GET | `/api/v1/absences/{id}/attachments/{attachment_id}` | Descargar (solo el empleado, HR Manager y Coordinador) |
+| **Adjuntos** | DELETE | `/api/v1/absences/{id}/attachments/{attachment_id}` | Quitar un archivo (ausencia pendiente) |
+| **Validaciones** | GET | `/api/v1/validations?status=pending\|approved\|rejected` | Listar validaciones por estado |
+| **Validaciones** | PUT | `/api/v1/validations/{id}/approve` | Aprobar (comentario opcional; confirmación si falta el certificado) |
+| **Validaciones** | PUT | `/api/v1/validations/{id}/reject` | Rechazar (comentario obligatorio) |
+| **Reportes** | GET | `/api/v1/reports/summary?from&to` | Resumen general de KPIs del período |
 | **Reportes** | GET | `/api/v1/reports/by-area` | Comparativo por área |
 | **Reportes** | GET | `/api/v1/reports/evolution` | Evolución mensual |
-| **Reportes** | GET | `/api/v1/reports/export/csv` | Exportar reporte en CSV |
+| **Reportes** | GET | `/api/v1/reports/export/csv?from&to` | Exportar reporte en CSV (estados en español) |
 | **Usuarios** | GET | `/api/v1/users/me` | Perfil del usuario autenticado |
 | **Usuarios** | PUT | `/api/v1/users/me` | Actualizar perfil |
 
@@ -178,11 +186,97 @@ La aplicación estará disponible en: `http://localhost:5173`
 
 ## 👤 Roles y Permisos
 
-| Rol | Registrar ausencia | Validar | Ver reportes | Administrar usuarios |
-|-----|:-----------------:|:-------:|:------------:|:-------------------:|
-| **HR Manager** | ✅ | ✅ | ✅ | ✅ |
-| **Coordinador** | ✅ | ✅ | ✅ | ❌ |
-| **Analista** | ✅ | ❌ | ✅ | ❌ |
+Cada endpoint declara explícitamente qué roles pueden usarlo (lista blanca por nombre de rol); cualquier otro rol, incluido **Sin rol**, recibe 403. Las cuentas creadas por un Administrador IT quedan en *Activación pendiente* (no pueden iniciar sesión) hasta que la persona elige su contraseña desde el enlace que recibe por correo: nadie más conoce ni define su contraseña.
+
+| Función | HR Manager | Coordinador | Analista | Empleado | Administrador IT |
+|---------|:---------:|:-----------:|:--------:|:--------:|:----------------:|
+| Inicio y Mis ausencias (propias, requiere empleado vinculado) | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Registrar / ver ausencias de cualquier empleado | ✅ | ✅ | ✅ | solo las suyas | ❌ |
+| Validar ausencias (no las propias ni las que cargó) | ✅ | ✅ | ❌ | ❌ | ❌ |
+| Dashboard y reportes | ✅ | ✅ | ✅ | ❌ | ❌ |
+| Empleados: listar | ✅ | ✅ | ✅ | solo el suyo | ✅ |
+| Empleados: crear y editar | ✅ | ❌ | ❌ | ❌ | ✅ (la fecha de ingreso solo se edita por HR Manager) |
+| Ajustar saldos a mano | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Feriados: gestionar | ✅ | ❌ | ❌ | ❌ | ✅ |
+| Áreas: gestionar (todos pueden listarlas) | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Usuarios: alta (invitación por correo), edición, reenvío de invitación, envío de cambio de contraseña y asignación de rol | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Resumen de usuarios | ❌ | ❌ | ❌ | ❌ | ✅ |
+| Mi perfil (solo lectura) y pedir cambio de contraseña por correo | ✅ | ✅ | ✅ | ✅ | ✅ |
+
+Variables de entorno relacionadas con el calendario laboral (`backend/.env.example`): `COMPANY_PROVINCE`, `TIMEZONE` y `HOLIDAY_NEXT_YEAR_WARNING_MONTH`.
+
+### 📎 Documentación adjunta y tipos sensibles
+
+- **Almacenamiento privado:** los archivos se guardan fuera de cualquier carpeta pública, en `ATTACHMENTS_DIR`, con nombre aleatorio y permisos restrictivos; solo se descargan por un endpoint que verifica permisos. **Incluí esa carpeta en los backups** junto con la base de datos (y en producción montala en un volumen persistente).
+- **Validación de contenido:** además de la extensión y el tipo declarado, se verifica la firma real del archivo (PDF/JPG/PNG) y se abre con Pillow para descartar archivos disfrazados.
+- **Quién descarga:** el empleado dueño de la ausencia, HR Manager y Coordinador. Analista y Administrador IT no.
+- **Tipos sensibles:** `absence_types.is_sensitive` (se configura en `LEAVE_RULES` de `app/seed.py`; hoy enfermedad y ART). Para esos tipos el Analista no ve el motivo ni los nombres de archivo.
+- **Certificado faltante:** si el tipo exige certificado, se puede adjuntar después; el validador ve el aviso y debe confirmar explícitamente para aprobar sin él.
+
+### 📊 Índice de ausentismo
+
+`días hábiles de ausencias aprobadas ÷ días hábiles disponibles de los empleados activos × 100`, por período. Solo suman los tipos con `absence_types.counts_for_absenteeism` (se configura en `LEAVE_RULES`; hoy quedan afuera vacaciones y día de cumpleaños por ser ausencias planificadas). El Dashboard muestra qué tipos se incluyen. El período en curso se mide hasta hoy; los días disponibles de cada empleado cuentan desde su fecha de ingreso. Después de migrar, ejecutá `python -m app.seed` para que los valores de `LEAVE_RULES` queden aplicados.
+
+### ✉️ Correo, activación de cuentas y cambio de contraseña
+
+- **Alta de usuario:** el Administrador IT crea la cuenta y se envía un correo "Activá tu cuenta" con un enlace de un solo uso (vence a las 72 h, `ACTIVATION_TOKEN_HOURS`). Mientras no se active la cuenta aparece como *Activación pendiente* y se puede *Reenviar invitación* (cada reenvío invalida el enlace anterior).
+- **Cambio de contraseña:** desde *Mi perfil → Contraseña*, desde "¿Olvidaste tu contraseña?" o desde *Usuarios → Enviar cambio de contraseña* (IT) se envía un enlace de un solo uso que vence a los 30 min (`PASSWORD_RESET_TOKEN_MINUTES`). Al usarlo se cierran las demás sesiones.
+- **Seguridad de los enlaces:** el token es aleatorio y en la base solo se guarda su hash (SHA-256). El enlace lleva el token en el fragmento (`#token=...`), que no viaja al servidor ni queda en logs. "¿Olvidaste tu contraseña?" responde siempre lo mismo exista o no el email. Límite: 3 enlaces por usuario y por tipo cada 60 min (`TOKEN_REQUESTS_MAX`, `TOKEN_REQUESTS_WINDOW_MINUTES`).
+- **Configuración** (`backend/.env`, sin credenciales en el código): `MAIL_BACKEND` (`smtp` | `console`), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_STARTTLS` y `FRONTEND_URL`.
+
+**Desarrollo con Mailpit** (atrapa los correos localmente, sin enviarlos): levantalo con Docker (`docker run -p 1025:1025 -p 8025:8025 axllent/mailpit`) o con su binario (ver el repositorio axllent/mailpit en GitHub), configurá `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_STARTTLS=false` (sin usuario ni contraseña) y abrí http://localhost:8025 para ver los correos. Sin Mailpit, `MAIL_BACKEND=console` imprime el correo (con el enlace) en el log del backend.
+
+---
+
+## 🧪 Datos de demostración
+
+`python -m app.seed_demo` (desde `backend/`, con el venv activo) carga una empresa ficticia de logística y transporte: 12 empleados con cuenta de usuario (8 de Transporte, 2 de Administración —con 1 Coordinador—, 1 Analista de Recursos Humanos y 1 de Sistemas) y unas 52 ausencias de los últimos 12 meses, con más ausencias en Transporte, más enfermedad en invierno, vacaciones en verano y 7 pendientes recientes para probar *Validaciones*.
+
+- **Solo desarrollo:** se rechaza si `ENVIRONMENT` no es `development`, `dev` o `local`. Antes de escribir muestra la base de destino y pide confirmación (`--yes` la omite).
+- **Contraseña:** todas las cuentas de demo (`nombre.apellido@demo.example.com`) quedan activadas con la contraseña de `DEMO_PASSWORD` en `backend/.env`; si falta, el script se detiene. Nunca está en el código.
+- **Requisitos:** haber corrido antes `python -m app.seed` (roles, tipos de ausencia, feriados 2025, 2026 y 2027 parcial). El script verifica que haya feriados cargados para todos los años que abarcan las ausencias y, si falta alguno, se detiene.
+- **Qué se usa:** las ausencias pasan por las mismas validaciones del sistema (saldo, tope por evento, superposición, días hábiles). Los autores y el validador (el Coordinador de Administración, que no puede validar sus propias ausencias) son solo cuentas de demo.
+- **Repetir:** si ya hay datos de demo, el script se detiene; `--reset` borra **solo** las filas de demo (emails `@demo.example.com` y legajos `DEMO-*`) y las vuelve a crear. Los datos son reproducibles (semilla fija) y las fechas se calculan respecto del día de la corrida.
+
+---
+
+## 🎨 Sistema de diseño
+
+Fuente de verdad: `design-reference/Sistema de diseño.dc.html` (tokens, tipografías y componentes) y `AbsenceFlow v2.dc.html` (aplicación).
+
+- **Tokens:** variables CSS en `frontend/src/index.css` (canales RGB, para usar opacidad) mapeadas en `tailwind.config.js` (`prussian`, `ice`, `cyan`, `ivory`, `linen`, `ink`, `line`, `pending`, `approved`, `rejected`, `error`, escala tipográfica, radios y sombras). Los tokens viejos `brand` y `primary` siguen para las pantallas que todavía no migraron.
+- **Tipografías** autoalojadas con `@fontsource` (Bricolage Grotesque para títulos y cifras, Atkinson Hyperlegible para el cuerpo, JetBrains Mono para códigos). Íconos: `lucide-react`.
+- **Componentes base:** `frontend/src/components/ui/` (`Card`, `StatusPill`, `Alert`, `Avatar`, `GlassPanel`, `HeroImage`, `Tooltip`, `StatCard`) y las clases `.btn-primary`, `.btn-secondary` y `.btn-danger`.
+- **Imágenes opcionales** (login e Inicio): dejá `login-hero.*` y `home-greeting.*` en `frontend/src/assets/` (ver el README de esa carpeta). Sin imagen se usa un fondo armado con la paleta.
+- **Contraste:** el texto cumple AA (4,5:1). Los puntos e íconos de estado cumplen 3:1 contra blanco y contra su propia pastilla: el naranja de "pendiente" pasó de `#E08A2E` (2,68:1) a `#C8751E` (3,49:1 sobre blanco, 3,07:1 sobre Linen) y el verde de "aprobada" de `#2F9E6A` (2,97:1 sobre su pastilla) a `#2E9A67` (3,11:1).
+- **Estado de la migración visual:** barra lateral, Inicio y login ya usan el sistema nuevo; el resto de las pantallas se migra en un segundo paso (hoy ya toman la tipografía, el fondo, los botones y los campos nuevos).
+
+---
+
+## 📌 Pendientes
+
+Funcionalidades fuera del alcance actual, anotadas para etapas futuras:
+
+- **Aniversarios y cumpleaños en el calendario de Inicio:** requiere guardar la fecha de nacimiento y contar con el consentimiento de cada persona para mostrarla.
+- **Directorio de la organización:** requiere un endpoint aparte que exponga solo nombre y área (sin datos sensibles).
+- **Coordinador limitado a su área:** hoy el Coordinador ve y valida las ausencias de todas las áreas; falta el vínculo usuario → área.
+- **Provincia por empleado:** hoy la provincia de la empresa se define para todos con `COMPANY_PROVINCE` (`.env`) y determina qué feriados no nacionales cuentan como no hábiles.
+- **Carga de feriados de cada año:** `seed.py` incluye 2025, 2026 y 2027 parcial (fuente: ArgentinaDatos, a verificar contra el Boletín Oficial). Para 2028 cargar los feriados desde la pantalla *Gestión → Feriados* o ampliando `HOLIDAYS` en el seed. Editar un feriado recalcula los saldos de forma retroactiva.
+- **Feriados 2027 pendientes de decreto:** el seed no incluye los trasladables ni los días puente porque a noviembre de 2026 no hay decreto publicado. Cargarlos desde *Gestión → Feriados* cuando salga. Las fechas provisorias (regla de la Ley 27.399, solo de referencia, a confirmar contra el decreto) son:
+
+  | Feriado | Fecha original | Fecha provisoria |
+  |---|---|---|
+  | Paso a la Inmortalidad del General Güemes | jueves 17/06 | lunes 21/06 |
+  | Paso a la Inmortalidad del General San Martín | martes 17/08 | lunes 16/08 |
+  | Día del Respeto a la Diversidad Cultural | martes 12/10 | lunes 11/10 |
+  | Día de la Soberanía Nacional | sábado 20/11 | sábado 20/11 (no se traslada) |
+  | Hasta 3 días no laborables con fines turísticos | — | sin fecha (lunes o viernes, los fija el decreto) |
+- **Edición de ausencias propias desde "Mis ausencias"** (hoy solo se pueden registrar y consultar).
+- **Tipos sensibles también para Coordinadores:** hoy solo se oculta el motivo al Analista; evaluar restringir el motivo de los tipos sensibles (`is_sensitive`) también a los Coordinadores.
+- **Límite de solicitudes por IP** en los endpoints públicos de contraseña (hoy el límite es por usuario).
+- **Revisar si el rol "Sin rol" y la pantalla de cuenta pendiente siguen haciendo falta:** el autorregistro se eliminó (las cuentas las crea Administrador IT con un rol), así que ya no se crean cuentas nuevas en ese estado. Hoy se conservan para las cuentas que ya existían así.
+- **Cierre de períodos con saldos congelados:** hoy los días usados se calculan al consultar, por lo que un cambio retroactivo (por ejemplo, quitar un feriado) puede dejar un saldo negativo, que se muestra en rojo. Falta un cierre de período que congele los saldos y los días usados de los períodos terminados.
+- **Ajuste manual de saldos desde la interfaz:** existe `PUT /employees/{id}/balance` (HR Manager), pero todavía no hay pantalla para usarlo.
 
 ---
 

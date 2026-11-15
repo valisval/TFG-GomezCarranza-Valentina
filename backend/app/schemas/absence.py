@@ -13,6 +13,13 @@ class AbsenceTypeRead(BaseModel):
     code: str
     name: str
     requires_certificate: bool
+    annual_days: int | None = None
+    days_per_event: int | None = None
+    counts_business_days: bool = True
+    period_start_month: int = 1
+    period_start_day: int = 1
+    is_sensitive: bool = False
+    counts_for_absenteeism: bool = True
 
 
 class AbsenceBase(BaseModel):
@@ -28,11 +35,23 @@ class AbsenceCreate(AbsenceBase):
 
 
 class AbsenceUpdate(BaseModel):
+    """El estado no se edita aca: solo cambia mediante el flujo de validaciones."""
+
+    model_config = ConfigDict(extra="forbid")
+
     absence_type_id: int | None = None
     start_date: date | None = None
     end_date: date | None = None
     reason: str | None = None
-    status: AbsenceStatus | None = None
+
+
+class DecisionInfo(BaseModel):
+    """Resolucion de una ausencia (aprobada o rechazada)."""
+
+    status: AbsenceStatus
+    validator_name: str
+    validated_at: datetime
+    comment: str | None = None
 
 
 class AbsenceRead(AbsenceBase):
@@ -43,3 +62,26 @@ class AbsenceRead(AbsenceBase):
     created_at: datetime
     employee: EmployeeRead
     absence_type: AbsenceTypeRead
+
+    # Calculados (no se guardan)
+    days: int | None = None  # dias que consume, segun la regla del tipo (habiles o corridos)
+    days_basis: str | None = None  # "habiles" | "corridos"
+    reason_hidden: bool = False  # el motivo de un tipo sensible se oculta a quien no corresponde
+    has_attachments: bool = False
+    certificate_missing: bool = False  # el tipo exige certificado y no hay ninguno adjunto
+    decision: DecisionInfo | None = None
+
+
+class AbsenceCreated(AbsenceRead):
+    """Respuesta al registrar: la ausencia mas avisos (p. ej. anios sin feriados cargados)."""
+
+    warnings: list[str] = []
+
+
+class MeAbsenceCreate(BaseModel):
+    """Alta de una ausencia propia: el empleado sale del token."""
+
+    absence_type_id: int
+    start_date: date
+    end_date: date
+    reason: str | None = None

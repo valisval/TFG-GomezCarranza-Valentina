@@ -42,3 +42,6 @@ class Absence(Base):
     )
 
     validations: Mapped[list["Validation"]] = relationship(back_populates="absence")
+    attachments: Mapped[list["AbsenceAttachment"]] = relationship(
+        back_populates="absence", cascade="all, delete-orphan", passive_deletes=True
+    )

@@ -15,7 +15,7 @@ export default function ForgotPassword() {
   const [submitting, setSubmitting] = useState(false);
 
   if (isAuthenticated) {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/" replace />;
   }
 
   const handleSubmit = async (event) => {
@@ -61,7 +61,7 @@ export default function ForgotPassword() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-md bg-primary-900 px-4 py-2 text-sm font-medium text-white hover:bg-primary-800 disabled:opacity-60"
+            className="btn-primary w-full"
           >
             {submitting ? "Enviando..." : "Enviar instrucciones"}
           </button>

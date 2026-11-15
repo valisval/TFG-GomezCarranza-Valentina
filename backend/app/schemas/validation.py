@@ -1,13 +1,17 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.validation import ValidationStatus
 from app.schemas.absence import AbsenceRead
 
 
 class ValidationDecision(BaseModel):
-    comment: str | None = None
+    """Comentario del validador (hasta 500 caracteres): obligatorio al rechazar, opcional al aprobar."""
+
+    comment: str | None = Field(default=None, max_length=500)
+    # Para aprobar una ausencia cuyo tipo exige certificado y no lo tiene: confirmacion explicita
+    confirm_missing_certificate: bool = False
 
 
 class ValidationRead(BaseModel):

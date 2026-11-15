@@ -35,3 +35,9 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Referencia de diseño
+design-reference/
+
+# Documentacion adjunta de ausencias (datos sensibles)
+backend/storage/
