@@ -59,35 +59,34 @@ export default function Login() {
           />
         </Field>
 
-        <div className="mb-1.5 flex items-baseline justify-between">
-          <label htmlFor="password" className="text-small font-bold text-ink">
-            Contraseña
-          </label>
-          <Link to="/forgot-password" className="text-small font-bold text-link underline-offset-2 hover:text-prussian hover:underline">
-            ¿Olvidaste tu contraseña?
-          </Link>
-        </div>
-        <div className="relative mb-6">
-          <input
-            id="password"
-            name="password"
-            type={showPassword ? "text" : "password"}
-            required
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className={`${loginInput} pr-12`}
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword((value) => !value)}
-            aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-            aria-pressed={showPassword}
-            className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-cyan hover:text-prussian"
-          >
-            {showPassword ? <EyeOff size={19} strokeWidth={2} aria-hidden="true" /> : <Eye size={19} strokeWidth={2} aria-hidden="true" />}
-          </button>
-        </div>
+        <Field label="Contraseña" htmlFor="password" className="mb-6">
+          <div className="relative">
+            <input
+              id="password"
+              name="password"
+              type={showPassword ? "text" : "password"}
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              className={`${loginInput} pr-12`}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((value) => !value)}
+              aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+              aria-pressed={showPassword}
+              className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-cyan hover:text-prussian"
+            >
+              {showPassword ? <EyeOff size={19} strokeWidth={2} aria-hidden="true" /> : <Eye size={19} strokeWidth={2} aria-hidden="true" />}
+            </button>
+          </div>
+          <div className="mt-2 text-right">
+            <Link to="/forgot-password" className="text-small font-bold text-link underline-offset-2 hover:text-prussian hover:underline">
+              ¿Olvidaste tu contraseña?
+            </Link>
+          </div>
+        </Field>
 
         {error && (
           <Alert variant="error" className="mb-4">
@@ -96,7 +95,7 @@ export default function Login() {
         )}
 
         <button type="submit" disabled={submitting} className="btn-primary h-12 w-full text-[15px]">
-          {submitting ? "Ingresando..." : "Ingresar al sistema"}
+          {submitting ? "Ingresando..." : "Ingresar"}
         </button>
       </form>
     </LoginLayout>

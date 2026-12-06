@@ -9,7 +9,7 @@ from app.schemas.attachment import AttachmentRead
 class AbsenceEvent(BaseModel):
     """Hecho del historial. Solo hay lo que el sistema registra: el alta y la resolucion."""
 
-    kind: str  # "registered" | "approved" | "rejected"
+    kind: str  # "registered" | "registered_late" | "approved" | "rejected"
     at: datetime
     by_name: str
     comment: str | None = None

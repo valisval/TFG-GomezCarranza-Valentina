@@ -7,7 +7,10 @@ Ejecutar con: python -m app.seed_demo [--reset] [--yes]
 - Las cuentas (@demo.example.com) quedan activadas con la contrasena de DEMO_PASSWORD (.env). Nunca esta en el codigo.
 - Las ausencias pasan por las mismas validaciones del sistema (saldo, tope por evento, superposicion, dias habiles).
 - Los autores y validadores son solo cuentas de demo: nunca se usan usuarios reales.
-- --reset borra unicamente las filas de demo (emails @demo.example.com y legajos DEMO-*) y las vuelve a crear.
+- Ademas del historial, carga ausencias a futuro (de hoy al proximo fin de febrero, con un piso de 30 dias) para que la
+  demo muestre solicitudes ya cargadas. Se simula que cada una se registro entre 1 y 30 dias antes de hoy.
+- --reset borra unicamente las filas de demo (emails @demo.example.com y legajos DEMO-*, incluidas las futuras) y las
+  vuelve a crear.
 """
 
 import argparse
@@ -15,8 +18,9 @@ import random
 import sys
 import unicodedata
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import func
@@ -38,7 +42,8 @@ from app.models.user import User
 from app.models.validation import Validation, ValidationStatus
 from app.schemas.auth import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
 from app.services import clock
-from app.services.balances import validate_absence
+from app.services.absences import check_registration_date
+from app.services.balances import ACTIVE_STATUSES, validate_absence
 from app.services.dates import add_years
 from app.services.holidays import has_holidays_loaded
 
@@ -50,6 +55,15 @@ DEMO_SEED = 2026  # semilla fija: cada corrida genera las mismas personas y la m
 HISTORY_CUTOFF_DAYS = 16  # las ausencias historicas empiezan, a mas tardar, 16 dias antes de hoy
 PENDING_AHEAD_DAYS = 35  # las pendientes recientes pueden terminar hasta 35 dias despues de hoy
 MAX_ATTEMPTS = 150
+
+FUTURE_MIN_WINDOW_DAYS = 30  # la ventana futura llega al proximo fin de febrero, con al menos 30 dias de margen
+FUTURE_NEAR_DAYS = 14  # "proximas": empiezan dentro de los proximos 14 dias
+FUTURE_FAR_FROM_DAYS = 15  # "lejanas": empiezan a partir de hoy + 15
+FUTURE_MIN, FUTURE_MAX = 15, 25  # cantidad esperada de ausencias futuras (el plan carga 20)
+LOADED_DAYS_BEFORE = (1, 30)  # cada futura se simula cargada entre 1 y 30 dias antes de hoy
+# Tope de personas del mismo area con vacaciones a la vez (regla de la demo, no de la API). Sin entrada = sin tope
+# (Recursos Humanos y Sistemas tienen una sola persona: no se puede evitar que falte).
+AREA_VACATION_CAP = {"Transporte": 2, "Administración": 1}
 
 SUMMER_MONTHS = {12, 1, 2}
 WINTER_MONTHS = {6, 7, 8}
@@ -121,6 +135,38 @@ PENDING_PLAN = [
     ("other", "enfermedad"),
 ]
 
+
+
+@dataclass(frozen=True)
+class FutureItem:
+    code: str
+    status: AbsenceStatus
+    when: str  # "today" | "week" | "near" | "far"
+    kind: str = "normal"  # normal | anchor | partner | overlap_rejected
+
+
+_A, _P, _R = AbsenceStatus.APPROVED, AbsenceStatus.PENDING, AbsenceStatus.REJECTED
+# 20 ausencias futuras: 5 proximas (4 aprobadas, 1 pendiente) y 15 lejanas (5 aprobadas, 9 pendientes, 1 rechazada).
+# Las dos primeras (vacaciones aprobadas, de areas distintas) estan en curso durante la semana de la corrida.
+# "anchor" y "partner" son dos vacaciones de Transporte que se superponen: sobre ese tramo ya hay 2 personas del area
+# de vacaciones, y la rechazada ("overlap_rejected") es una tercera que pide esas fechas.
+FUTURE_PLAN = [
+    FutureItem("vacaciones", _A, "today"),
+    FutureItem("vacaciones", _A, "week"),
+    FutureItem("cumpleanos", _A, "near"),
+    FutureItem("estudios", _A, "near"),
+    FutureItem("mudanza", _P, "near"),
+    FutureItem("vacaciones", _A, "far", "anchor"),
+    FutureItem("vacaciones", _A, "far", "partner"),
+    FutureItem("vacaciones", _A, "far"),
+    FutureItem("cumpleanos", _A, "far"),
+    FutureItem("matrimonio", _A, "far"),
+    *[FutureItem("vacaciones", _P, "far") for _ in range(7)],
+    FutureItem("estudios", _P, "far"),
+    FutureItem("estudios", _P, "far"),
+    FutureItem("vacaciones", _R, "far", "overlap_rejected"),
+]
+
 REASONS = {
     "vacaciones": ["Vacaciones de verano", "Vacaciones familiares", "Descanso anual", "Viaje programado"],
     "enfermedad": ["Cuadro gripal con indicación de reposo", "Gastroenteritis", "Control médico", "Lumbalgia", "Faringitis"],
@@ -156,6 +202,8 @@ class DemoResult:
     absences: list[Absence]
     deleted: dict[str, int]
     today: date
+    future: list[Absence] = field(default_factory=list)  # las que genero el plan de ausencias futuras
+    discarded: list[tuple[str, str, str]] = field(default_factory=list)  # (tipo, estado, motivo) de las descartadas
 
     @property
     def coordinator(self) -> DemoPerson:
@@ -337,6 +385,15 @@ def create_people(db: Session, today: date, password: str, now: datetime) -> lis
 # --------------------------------------------------------------------------- ausencias
 
 
+def future_window_end(today: date) -> date:
+    """Proximo fin de febrero con al menos FUTURE_MIN_WINDOW_DAYS de margen: si hoy es enero o febrero y falta
+    menos que eso, la ventana se extiende al febrero siguiente (hace falta tener cargados esos feriados)."""
+    end = date(today.year, 3, 1) - timedelta(days=1)
+    if end < today + timedelta(days=FUTURE_MIN_WINDOW_DAYS):
+        end = date(today.year + 1, 3, 1) - timedelta(days=1)
+    return end
+
+
 def month_ranges(start: date, end: date, months: set[int]) -> list[tuple[date, date]]:
     """Tramos de [start, end] que caen en los meses indicados (p. ej. verano = 12, 1 y 2)."""
     ranges = []
@@ -452,6 +509,19 @@ class AbsenceGenerator:
         raise DemoError(f"No se pudo generar una ausencia valida de tipo '{code}'. Revisá las reglas de saldo en app/seed.py.")
 
     def _add(self, person, code, start, end, status, created_by, created_at, comment=None, validated_at=None) -> Absence:
+        # Cada ausencia simula haberse cargado en su momento: con la regla "no se registran ausencias con fecha
+        # anterior a hoy", el dia de carga no puede ser posterior al de inicio (ni al de hoy).
+        loaded_on = created_at.astimezone(ZoneInfo(settings.TIMEZONE)).date()
+        try:
+            check_registration_date(start, today=loaded_on)
+        except HTTPException as error:
+            raise DemoError(f"La ausencia de tipo '{code}' no cumple la regla de fechas: {error.detail}") from error
+        if loaded_on > self.today:
+            raise DemoError(f"La ausencia de tipo '{code}' simula cargarse en el futuro ({loaded_on.isoformat()}).")
+        if status != AbsenceStatus.PENDING and (person is self.coordinator or created_by is self.coordinator.user):
+            raise DemoError(f"La ausencia de tipo '{code}' no puede validarla la Coordinadora: es suya o la cargó ella.")
+        if validated_at is not None and validated_at <= created_at:
+            raise DemoError(f"La ausencia de tipo '{code}' se valida antes de cargarse.")
         absence = Absence(
             employee_id=person.employee.id,
             absence_type_id=self.types[code].id,
@@ -492,8 +562,8 @@ class AbsenceGenerator:
                 rejected = code in remaining_rejections
                 remaining_rejections.discard(code)
                 created_at = _timestamp(max(self.window_start, start - timedelta(days=self.rng.randint(1, 14))), self.rng)
-                if code == "enfermedad":  # se carga cuando ya paso o el mismo dia
-                    created_at = _timestamp(start + timedelta(days=self.rng.randint(0, 1)), self.rng)
+                if code == "enfermedad":  # se carga el mismo dia: no se registran ausencias con fecha pasada
+                    created_at = _timestamp(start, self.rng)
                 validated_at = created_at + timedelta(days=self.rng.randint(0, 2), hours=self.rng.randint(1, 6))
                 self._add(
                     person, code, start, end,
@@ -517,8 +587,214 @@ class AbsenceGenerator:
                 person, start, end = self._try_create(code, ranges, include_coordinator=True, person=self.coordinator)
             else:
                 person, start, end = self._try_create(code, ranges, include_coordinator=False)
-            created_at = _timestamp(self.today - timedelta(days=self.rng.randint(1, 7)), self.rng)
+            # Se carga a mas tardar el dia de inicio (la enfermedad pendiente ya empezo: se cargo ese mismo dia)
+            created_at = _timestamp(min(start, self.today - timedelta(days=self.rng.randint(1, 7))), self.rng)
             self._add(person, code, start, end, AbsenceStatus.PENDING, self._creator(person), created_at)
+
+
+    # -- futuras (solicitudes ya cargadas para los proximos meses)
+    def generate_future(self) -> tuple[list[Absence], list[tuple[str, str, str]]]:
+        """Carga FUTURE_PLAN. Cada candidata pasa por las mismas validaciones de la API (saldo del periodo, tope por
+        evento, superposicion, dias habiles con feriados, fecha no pasada) mas el tope de vacaciones por area. Si
+        ninguna combinacion cumple, la ausencia se descarta y se informa el motivo."""
+        self.window_end = future_window_end(self.today)
+        self.vacation_type_id = self.types["vacaciones"].id
+        self.area_of = {p.employee.id: p.spec.area for p in self.people}
+        # quienes ya tienen una vacacion por venir (p. ej. las pendientes recientes) no suman otra mientras haya alternativa
+        self.future_vacation_people: set[int] = {
+            a.employee_id for a in self.created if a.absence_type_id == self.vacation_type_id and a.end_date >= self.today
+        }
+        self.in_course_areas: set[str] = set()
+        self.anchor: Absence | None = None
+        future, discarded = [], []
+        for item in FUTURE_PLAN:
+            outcome = self._place_future(item)
+            if isinstance(outcome, Absence):
+                future.append(outcome)
+            else:
+                discarded.append((item.code, item.status.value, outcome))
+        if len(future) < FUTURE_MIN:
+            raise DemoError(
+                f"Solo se pudieron generar {len(future)} ausencias futuras (mínimo {FUTURE_MIN}). "
+                "Descartadas: " + "; ".join(f"{code} {status}: {reason}" for code, status, reason in discarded)
+            )
+        in_course = [
+            a for a in future
+            if a.status == AbsenceStatus.APPROVED and a.start_date <= self.today + timedelta(days=7) and a.end_date >= self.today
+        ]
+        if len(in_course) < 2:
+            raise DemoError("No hay al menos 2 ausencias aprobadas en curso durante la semana siguiente a la fecha de corrida.")
+        return future, discarded
+
+    def _future_range(self, item: FutureItem) -> tuple[date, date]:
+        today = self.today
+        if item.when == "today":
+            return today, today
+        if item.when == "week":
+            return today + timedelta(days=1), today + timedelta(days=5)
+        if item.when == "near":
+            return today + timedelta(days=1), today + timedelta(days=FUTURE_NEAR_DAYS)
+        return today + timedelta(days=FUTURE_FAR_FROM_DAYS), self.window_end
+
+    def _future_start(self, item: FutureItem, low: date, high: date) -> date:
+        """Inicio de una futura. Las vacaciones lejanas se concentran en la segunda quincena de diciembre, enero y
+        febrero (40 / 40 / 20 %); el resto del plan, de forma pareja en su rango."""
+        if item.code == "vacaciones" and item.when == "far":
+            summer_year = self.window_end.year if self.window_end.month == 2 else self.window_end.year - 1
+            groups = [
+                (0.4, date(summer_year - 1, 12, 16), date(summer_year - 1, 12, 31)),
+                (0.4, date(summer_year, 1, 1), date(summer_year, 1, 31)),
+                (0.2, date(summer_year, 2, 1), date(summer_year, 2, 20)),
+            ]
+            usable = [(w, max(a, low), min(b, high)) for w, a, b in groups if max(a, low) <= min(b, high)]
+            if usable:
+                _, first, last = self.rng.choices(usable, weights=[w for w, _, _ in usable])[0]
+                return first + timedelta(days=self.rng.randrange((last - first).days + 1))
+        return low + timedelta(days=self.rng.randrange((high - low).days + 1))
+
+    def _future_dates(self, item: FutureItem, low: date, high: date) -> tuple[date, date]:
+        code = item.code
+        if item.kind == "partner" and self.anchor is not None:
+            # se superpone con la vacacion "anchor" de Transporte (al menos 3 dias en comun)
+            start = self.anchor.start_date + timedelta(days=self.rng.randint(0, max(0, (self.anchor.end_date - self.anchor.start_date).days - 2)))
+        else:
+            start = self._future_start(item, low, high)
+        if self.types[code].counts_business_days:
+            start = _next_weekday(start)
+        length = self.rng.randint(5, 15) if code == "vacaciones" else _length(code, self.rng)
+        return start, start + timedelta(days=length - 1)
+
+    def _vacations_of(self, area: str, start: date, end: date) -> list[Absence]:
+        ids = [employee_id for employee_id, name in self.area_of.items() if name == area]
+        return (
+            self.db.query(Absence)
+            .filter(
+                Absence.employee_id.in_(ids),
+                Absence.absence_type_id == self.vacation_type_id,
+                Absence.status.in_(ACTIVE_STATUSES),
+                Absence.start_date <= end,
+                Absence.end_date >= start,
+            )
+            .all()
+        )
+
+    def _area_has_room(self, area: str, start: date, end: date) -> bool:
+        cap = AREA_VACATION_CAP.get(area)
+        if cap is None:
+            return True
+        others = self._vacations_of(area, start, end)
+        for offset in range((end - start).days + 1):
+            day = start + timedelta(days=offset)
+            if sum(1 for a in others if a.start_date <= day <= a.end_date) + 1 > cap:
+                return False
+        return True
+
+    def _future_candidates(self, item: FutureItem, start: date, prefer_new: bool) -> list[DemoPerson]:
+        # la Coordinadora no valida las suyas: sus pendientes ya las cubre el plan de Validaciones
+        people = self._eligible(item.code, start, include_coordinator=False)
+        people = [p for p in people if p.employee.hire_date < self.today]  # tiene que existir al cargarse (ayer o antes)
+        if item.kind in ("anchor", "partner"):
+            people = [p for p in people if p.spec.area == "Transporte"]
+        if item.when == "week":
+            people = [p for p in people if p.spec.area not in self.in_course_areas]
+        if item.code == "vacaciones" and prefer_new:  # una vacacion por persona (la segunda, solo si no queda otra)
+            fresh = [p for p in people if p.employee.id not in self.future_vacation_people]
+            people = fresh or people
+        return people
+
+    def _loaded_at(self, person: DemoPerson) -> datetime:
+        """Cargada entre 1 y 30 dias antes de hoy (nunca antes del ingreso de la persona)."""
+        day = self.today - timedelta(days=self.rng.randint(*LOADED_DAYS_BEFORE))
+        return _timestamp(max(day, person.employee.hire_date), self.rng)
+
+    def _validated_at(self, created_at: datetime) -> datetime:
+        """Despues de cargarse y antes de las 00:00 de hoy en hora local."""
+        midnight = datetime.combine(self.today, datetime.min.time(), tzinfo=ZoneInfo(settings.TIMEZONE)).astimezone(timezone.utc)
+        raw = created_at + timedelta(days=self.rng.randint(0, 2), hours=self.rng.randint(1, 6), minutes=self.rng.randint(0, 59))
+        return min(raw, midnight - timedelta(minutes=1))
+
+    def _place_future(self, item: FutureItem) -> Absence | str:
+        if item.kind == "overlap_rejected":
+            return self._place_overlap_rejection(item)
+        low, high = self._future_range(item)
+        reasons: Counter[str] = Counter()
+        for attempt in range(MAX_ATTEMPTS):
+            start, end = self._future_dates(item, low, high)
+            if not low <= start <= high and item.kind != "partner":
+                reasons["no entra en la ventana de fechas"] += 1
+                continue
+            if end > self.window_end:
+                reasons["termina después de la ventana"] += 1
+                continue
+            candidates = self._future_candidates(item, start, prefer_new=attempt < MAX_ATTEMPTS // 2)
+            if not candidates:
+                reasons["no hay personas elegibles (antigüedad, un solo uso por persona o área)"] += 1
+                continue
+            person = self.rng.choice(candidates)
+            try:
+                validate_absence(self.db, person.employee, self.types[item.code], start, end)
+            except HTTPException as error:
+                reasons[str(error.detail)] += 1
+                continue
+            if item.code == "vacaciones" and not self._area_has_room(person.spec.area, start, end):
+                reasons[f"tope de vacaciones simultáneas en {person.spec.area}"] += 1
+                continue
+            return self._commit_future(item, person, start, end)
+        return reasons.most_common(1)[0][0] if reasons else "sin intentos"
+
+    def _commit_future(self, item: FutureItem, person: DemoPerson, start: date, end: date, comment=None) -> Absence:
+        if item.code in ONCE_PER_PERSON:
+            self.used_once[item.code].add(person.employee.id)
+        created_at = self._loaded_at(person)
+        validated_at = None if item.status == AbsenceStatus.PENDING else self._validated_at(created_at)
+        if comment is None and item.status == AbsenceStatus.APPROVED:
+            comment = self.rng.choice(APPROVAL_COMMENTS)
+        absence = self._add(person, item.code, start, end, item.status, self._creator(person), created_at, comment=comment, validated_at=validated_at)
+        if item.code == "vacaciones":
+            self.future_vacation_people.add(person.employee.id)
+        if item.kind == "anchor":
+            self.anchor = absence
+        if item.when in ("today", "week"):
+            self.in_course_areas.add(person.spec.area)
+        return absence
+
+    def _place_overlap_rejection(self, item: FutureItem) -> Absence | str:
+        """Vacacion rechazada por superposicion: se pide sobre un tramo donde ya hay 2 personas del area de vacaciones."""
+        transport = [p for p in self.people if p.spec.area == "Transporte"]
+        names = {p.employee.id: f"{p.spec.first} {p.spec.last}" for p in transport}
+        rows = self._vacations_of("Transporte", self.today + timedelta(days=FUTURE_FAR_FROM_DAYS), self.window_end)
+        pairs = []
+        for i, a in enumerate(rows):
+            for b in rows[i + 1:]:
+                low, high = max(a.start_date, b.start_date, self.today + timedelta(days=FUTURE_FAR_FROM_DAYS)), min(a.end_date, b.end_date)
+                if (high - low).days >= 2:
+                    pairs.append((a, b, low, high))
+        if not pairs:
+            return "no hay dos vacaciones superpuestas en Transporte sobre las que pedir las mismas fechas"
+        reasons: Counter[str] = Counter()
+        for _ in range(MAX_ATTEMPTS):
+            a, b, low, high = self.rng.choice(pairs)
+            start = low + timedelta(days=self.rng.randrange((high - low).days + 1))
+            end = start + timedelta(days=self.rng.randint(5, 10) - 1)
+            if end > self.window_end:
+                reasons["termina después de la ventana"] += 1
+                continue
+            candidates = [
+                p for p in self._eligible("vacaciones", start, include_coordinator=False)
+                if p.spec.area == "Transporte" and p.employee.id not in (a.employee_id, b.employee_id) and p.employee.hire_date < self.today
+            ]
+            if not candidates:
+                reasons["no hay otra persona de Transporte disponible"] += 1
+                continue
+            person = self.rng.choice(candidates)
+            try:
+                validate_absence(self.db, person.employee, self.types["vacaciones"], start, end)
+            except HTTPException as error:
+                reasons[str(error.detail)] += 1
+                continue
+            comment = f"Superposición con otras dos personas del área ({names[a.employee_id]} y {names[b.employee_id]})"
+            return self._commit_future(item, person, start, end, comment=comment)
+        return reasons.most_common(1)[0][0]
 
 
 # --------------------------------------------------------------------------- orquestacion
@@ -539,7 +815,7 @@ def run(
         password = ensure_password(password)
         types = ensure_prerequisites(db)
         window_start = add_years(today, -1)
-        ensure_holidays(db, window_start, today + timedelta(days=PENDING_AHEAD_DAYS))
+        ensure_holidays(db, window_start, max(future_window_end(today), today + timedelta(days=PENDING_AHEAD_DAYS)))
 
         existing = count_demo_rows(db)
         deleted = {"usuarios": 0, "empleados": 0, "ausencias": 0}
@@ -556,14 +832,27 @@ def run(
         generator = AbsenceGenerator(db, today, random.Random(seed), people, types)
         generator.generate_history()
         generator.generate_pending()
+        future, discarded = generator.generate_future()
         db.flush()
-        return DemoResult(people=people, absences=generator.created, deleted=deleted, today=today)
+        return DemoResult(people=people, absences=generator.created, deleted=deleted, today=today, future=future, discarded=discarded)
     except Exception:
         db.rollback()
         raise
 
 
 MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+
+
+def _status_counts(absences: list[Absence]) -> str:
+    counts = Counter(a.status.value for a in absences)
+    return ", ".join(f"{label} {counts[key]}" for key, label in [("approved", "aprobadas"), ("pending", "pendientes"), ("rejected", "rechazadas")] if counts[key])
+
+
+def _by_month(absences: list[Absence]) -> list[str]:
+    months = defaultdict(list)
+    for absence in absences:
+        months[(absence.start_date.year, absence.start_date.month)].append(absence)
+    return [f"  {MONTHS[m - 1]} {y}: {len(rows)} ({_status_counts(rows)})" for (y, m), rows in sorted(months.items())]
 
 
 def summarize(result: DemoResult, db: Session) -> str:
@@ -574,14 +863,23 @@ def summarize(result: DemoResult, db: Session) -> str:
     if any(result.deleted.values()):
         lines.append(f"  (se reemplazaron {result.deleted['usuarios']} usuarios, {result.deleted['empleados']} empleados y {result.deleted['ausencias']} ausencias de demo anteriores)")
     lines += ["", "Empleados por área:"] + [f"  {area}: {count}" for area, count in areas.items()]
-    by_area = Counter(by_id[a.employee_id].spec.area for a in result.absences)
-    lines += ["", "Ausencias por área:"] + [f"  {area}: {count}" for area, count in by_area.most_common()]
-    by_status = Counter(a.status.value for a in result.absences)
-    lines += ["", "Ausencias por estado: " + ", ".join(f"{k} {v}" for k, v in sorted(by_status.items()))]
-    by_type = Counter(type_names[a.absence_type_id] for a in result.absences)
-    lines += ["Ausencias por tipo: " + ", ".join(f"{k} {v}" for k, v in by_type.most_common())]
-    by_month = Counter((a.start_date.year, a.start_date.month) for a in result.absences)
-    lines += ["Ausencias por mes de inicio: " + ", ".join(f"{MONTHS[m - 1]} {y} ({v})" for (y, m), v in sorted(by_month.items()))]
+
+    past = [a for a in result.absences if a.start_date < result.today]
+    upcoming = [a for a in result.absences if a.start_date >= result.today]
+    recent_pending = [a for a in upcoming if a not in result.future]
+    for title, rows in (("Pasadas (inicio anterior a hoy)", past), ("Futuras (inicio desde hoy)", upcoming)):
+        lines += ["", f"{title}: {len(rows)} ({_status_counts(rows)})"]
+        if rows is upcoming and recent_pending:
+            lines.append(f"  (incluye {len(recent_pending)} pendientes recientes del plan de Validaciones; las {len(result.future)} restantes son del plan a futuro)")
+        by_area = Counter(by_id[a.employee_id].spec.area for a in rows)
+        lines.append("  Por área: " + ", ".join(f"{area} {count}" for area, count in by_area.most_common()))
+        by_type = Counter(type_names[a.absence_type_id] for a in rows)
+        lines.append("  Por tipo: " + ", ".join(f"{k} {v}" for k, v in by_type.most_common()))
+        lines.append("  Por mes de inicio:")
+        lines += ["  " + line for line in _by_month(rows)]
+    if result.discarded:
+        lines += ["", f"Futuras descartadas ({len(result.discarded)}), no cumplían las reglas:"]
+        lines += [f"  {code} ({status}): {reason}" for code, status, reason in result.discarded]
     pending = [a for a in result.absences if a.status == AbsenceStatus.PENDING]
     lines += ["", "Pendientes de validar (las valida el Coordinador, salvo las propias):"]
     lines += [f"  {by_id[a.employee_id].spec.first} {by_id[a.employee_id].spec.last}: {type_names[a.absence_type_id]} {a.start_date} a {a.end_date}" for a in pending]

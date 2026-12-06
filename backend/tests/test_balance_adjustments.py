@@ -127,7 +127,13 @@ def test_balance_adjustment_is_only_for_hr_and_for_types_with_quota(client, db_s
 # --- 4. saldo negativo tras un cambio retroactivo ---
 
 
-def test_negative_balance_after_retroactive_holiday_change_does_not_break_anything(client, db_session, hr):
+def test_negative_balance_after_retroactive_holiday_change_does_not_break_anything(client, db_session, hr, monkeypatch):
+    _user(db_session, "Administrador IT", "it@test.com")  # solo IT gestiona feriados
+    it = _headers(client, "it@test.com")
+    from app.services import clock
+
+    # Se carga el 2/3 el mismo dia: la regla de fechas no permite registrar ausencias con fecha pasada
+    monkeypatch.setattr(clock, "today", lambda: date(2026, 3, 2))
     employee = _employee(db_session)
     absence_type = _type(db_session, annual_days=4, counts_business_days=True)
     holiday = Holiday(date=date(2026, 3, 4), name="Feriado", kind="feriado", excludes_business_days=True)
@@ -137,7 +143,7 @@ def test_negative_balance_after_retroactive_holiday_change_does_not_break_anythi
     assert _balance(client, hr, employee, absence_type, "2026-03-02")["available_days"] == 0
 
     # Se elimina el feriado: la ausencia ya existente pasa a consumir 5 dias de un cupo de 4
-    assert client.delete(f"/api/v1/holidays/{holiday.id}", headers=hr).status_code == 204
+    assert client.delete(f"/api/v1/holidays/{holiday.id}", headers=it).status_code == 204
 
     balance = _balance(client, hr, employee, absence_type, "2026-03-02")
     assert (balance["allocated_days"], balance["used_days"], balance["available_days"]) == (4, 5, -1)

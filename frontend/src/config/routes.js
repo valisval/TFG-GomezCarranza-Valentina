@@ -34,7 +34,7 @@ export const ROUTES = [
   { id: "reportes", icon: "chart", path: "/gestion/reportes", label: "Reportes", section: "gestion", roles: MANAGEMENT, menu: true },
   { id: "empleados", icon: "users", path: "/gestion/empleados", label: "Empleados", section: "gestion", roles: [HR_MANAGER, ADMIN_IT], menu: true },
   { id: "areas", icon: "building", path: "/gestion/areas", label: "Áreas", section: "gestion", roles: [ADMIN_IT], menu: true },
-  { id: "feriados", icon: "calendar", path: "/gestion/feriados", label: "Feriados", section: "gestion", roles: [HR_MANAGER, ADMIN_IT], menu: true },
+  { id: "feriados", icon: "calendar", path: "/gestion/feriados", label: "Feriados", section: "gestion", roles: [ADMIN_IT], menu: true },
 
   { id: "usuariosResumen", icon: "pie", path: "/admin/resumen", label: "Resumen de usuarios", section: "admin", roles: [ADMIN_IT], menu: true },
   { id: "usuarios", icon: "shield", path: "/admin/usuarios", label: "Usuarios", section: "admin", roles: [ADMIN_IT], menu: true },

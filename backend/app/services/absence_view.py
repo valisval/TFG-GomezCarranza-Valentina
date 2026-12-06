@@ -101,7 +101,15 @@ def build_read(db: Session, viewer: User, absence: Absence) -> AbsenceRead:
 def build_detail(db: Session, viewer: User, absence: Absence) -> AbsenceDetail:
     read = build_read(db, viewer, absence)
 
-    events = [AbsenceEvent(kind="registered", at=absence.created_at, by_name=absence.created_by.full_name)]
+    # La nota de carga fuera de termino no es sensible: la ve cualquiera que pueda ver la ausencia
+    events = [
+        AbsenceEvent(
+            kind="registered_late" if absence.late_registration_note else "registered",
+            at=absence.created_at,
+            by_name=absence.created_by.full_name,
+            comment=absence.late_registration_note or None,
+        )
+    ]
     if read.decision is not None:
         events.append(
             AbsenceEvent(

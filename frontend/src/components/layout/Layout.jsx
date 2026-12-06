@@ -21,7 +21,7 @@ export default function Layout() {
   const isMobile = useMediaQuery("(max-width: 899px)");
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  // Quien puede gestionar feriados (HR Manager e Administrador IT) ve el aviso de feriados faltantes.
+  // Solo Administrador IT gestiona feriados: es el unico que ve el aviso de feriados faltantes.
   const canManageHolidays = canAccess(user, ROUTES.find((route) => route.id === "feriados"));
   const notice = location.state?.notice;
 

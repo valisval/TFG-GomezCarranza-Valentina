@@ -21,7 +21,12 @@ import Card from "../components/ui/Card.jsx";
 import PageHeader from "../components/ui/PageHeader.jsx";
 import { PATHS } from "../config/routes.js";
 import { formatDate } from "../constants/absences.js";
+import { ROLES } from "../constants/roles.js";
+import { useAuth } from "../context/AuthContext.jsx";
+import { firstOfMonth, todayInArgentina } from "../utils/dates.js";
 import { apiErrorMessage } from "../utils/errors.js";
+
+const NOTE_MAX = 500;
 
 const initialForm = {
   employee_id: "",
@@ -29,6 +34,7 @@ const initialForm = {
   start_date: "",
   end_date: "",
   reason: "",
+  late_registration_note: "",
 };
 
 // Solo para mostrar una vista previa; la validacion real la hace el backend.
@@ -155,6 +161,12 @@ function Confirmation({ warnings, uploadFailures, detailPath, listPath, listLabe
  */
 export default function RegisterAbsence({ own = false }) {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  // No se registran ausencias con fecha anterior a hoy (RRHH cierra el mes para liquidar sueldos). Unica
+  // excepcion: HR Manager desde Gestion, dentro del mes en curso y con una nota obligatoria.
+  const today = todayInArgentina();
+  const canRegisterLate = !own && user?.role?.name === ROLES.HR_MANAGER;
+  const minStart = canRegisterLate ? firstOfMonth(today) : today;
   const listPath = own ? PATHS.misAusencias : PATHS.ausencias;
   const listLabel = own ? "Mis ausencias" : "Ausencias";
   const title = own ? "Nueva ausencia" : "Registrar ausencia";
@@ -226,6 +238,8 @@ export default function RegisterAbsence({ own = false }) {
     setError("");
   };
 
+  const isLate = canRegisterLate && Boolean(form.start_date) && form.start_date < today;
+
   const handleReset = () => {
     setForm(initialForm);
     setFiles([]);
@@ -263,6 +277,7 @@ export default function RegisterAbsence({ own = false }) {
         start_date: form.start_date,
         end_date: form.end_date,
         reason: form.reason,
+        ...(isLate ? { late_registration_note: form.late_registration_note.trim() } : {}),
       };
       const created = own
         ? await createMyAbsence(payload)
@@ -355,8 +370,26 @@ export default function RegisterAbsence({ own = false }) {
           </Field>
 
           <div className="mb-[18px] grid grid-cols-1 gap-[18px] sm:grid-cols-2">
-            <Field label="Fecha inicio" htmlFor="start_date" required>
-              <input id="start_date" type="date" name="start_date" required value={form.start_date} onChange={handleChange} className={INPUT} />
+            <Field
+              label="Fecha inicio"
+              htmlFor="start_date"
+              required
+              hint={
+                canRegisterLate
+                  ? "Podés registrar fechas anteriores a hoy solo dentro del mes en curso."
+                  : "No se pueden registrar ausencias con fecha anterior a hoy."
+              }
+            >
+              <input
+                id="start_date"
+                type="date"
+                name="start_date"
+                required
+                min={minStart}
+                value={form.start_date}
+                onChange={handleChange}
+                className={INPUT}
+              />
             </Field>
             <Field label="Fecha fin" htmlFor="end_date" required>
               <input
@@ -371,6 +404,27 @@ export default function RegisterAbsence({ own = false }) {
               />
             </Field>
           </div>
+
+          {isLate && (
+            <Field
+              label="Nota de carga fuera de término"
+              htmlFor="late_registration_note"
+              required
+              hint={`Explicá por qué se registra con fecha pasada. La ven RRHH, Coordinación, Análisis y el empleado. ${form.late_registration_note.length}/${NOTE_MAX}`}
+              className="mb-[18px]"
+            >
+              <textarea
+                id="late_registration_note"
+                name="late_registration_note"
+                rows={2}
+                required
+                maxLength={NOTE_MAX}
+                value={form.late_registration_note}
+                onChange={handleChange}
+                className={TEXTAREA}
+              />
+            </Field>
+          )}
 
           <Field label="Motivo" htmlFor="reason" className="mb-[18px]">
             <textarea

@@ -144,7 +144,7 @@ def test_create_my_absence_uses_the_token_employee_and_validates(client, db_sess
     # employee_id en el body se ignora: el empleado sale del token
     created = client.post(
         "/api/v1/me/absences",
-        json={"absence_type_id": absence_type.id, "start_date": "2026-03-02", "end_date": "2026-03-03", "employee_id": other.id},
+        json={"absence_type_id": absence_type.id, "start_date": "2026-11-02", "end_date": "2026-11-03", "employee_id": other.id},
         headers=headers,
     )
     assert created.status_code == 201
@@ -154,12 +154,12 @@ def test_create_my_absence_uses_the_token_employee_and_validates(client, db_sess
 
     over = client.post(
         "/api/v1/me/absences",
-        json={"absence_type_id": absence_type.id, "start_date": "2026-03-04", "end_date": "2026-03-04"},
+        json={"absence_type_id": absence_type.id, "start_date": "2026-11-04", "end_date": "2026-11-04"},
         headers=headers,
     )
     assert over.status_code == 400 and "Saldo insuficiente" in over.json()["detail"]
     missing = client.post(
-        "/api/v1/me/absences", json={"absence_type_id": 9999, "start_date": "2026-03-04", "end_date": "2026-03-04"}, headers=headers
+        "/api/v1/me/absences", json={"absence_type_id": 9999, "start_date": "2026-11-04", "end_date": "2026-11-04"}, headers=headers
     )
     assert missing.status_code == 404
 
@@ -169,7 +169,7 @@ def test_it_user_with_linked_employee_can_register_own_absence(client, db_sessio
     absence_type = _type(db_session)
     created = client.post(
         "/api/v1/me/absences",
-        json={"absence_type_id": absence_type.id, "start_date": "2026-03-02", "end_date": "2026-03-03"},
+        json={"absence_type_id": absence_type.id, "start_date": "2026-11-02", "end_date": "2026-11-03"},
         headers=headers,
     )
     assert created.status_code == 201 and created.json()["employee_id"] == employee.id

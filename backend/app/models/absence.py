@@ -7,6 +7,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 
+LATE_NOTE_MAX_LENGTH = 500
+
+
 class AbsenceStatus(str, enum.Enum):
     PENDING = "pending"
     APPROVED = "approved"
@@ -29,6 +32,8 @@ class Absence(Base):
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
     end_date: Mapped[date] = mapped_column(Date, nullable=False)
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Nota de quien registra con fecha pasada (solo HR Manager, dentro del mes en curso). No es sensible.
+    late_registration_note: Mapped[str | None] = mapped_column(String(LATE_NOTE_MAX_LENGTH), nullable=True)
     status: Mapped[AbsenceStatus] = mapped_column(Enum(AbsenceStatus), default=AbsenceStatus.PENDING)
 
     created_by_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)

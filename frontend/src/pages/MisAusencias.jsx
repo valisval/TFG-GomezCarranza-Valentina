@@ -39,9 +39,18 @@ export default function MisAusencias() {
     </Link>
   );
 
+  // Sin registros (y sin filtro) el boton vive solo en el estado vacio; con registros, solo en el encabezado.
+  // Con un filtro activo el estado vacio ofrece "Ver todas", asi que el encabezado conserva el boton.
+  const showEmptyState = absences?.length === 0;
+  const showHeaderAction = !(showEmptyState && !status);
+
   return (
     <div>
-      <PageHeader title="Mis ausencias" subtitle="Historial de tus solicitudes" actions={newAbsence} />
+      <PageHeader
+        title="Mis ausencias"
+        subtitle="Historial de tus solicitudes"
+        actions={showHeaderAction ? newAbsence : undefined}
+      />
 
       <div className="mb-4 w-full max-w-[220px]">
         <select value={status} onChange={handleStatus} className={INPUT} aria-label="Filtrar por estado">
@@ -59,7 +68,7 @@ export default function MisAusencias() {
       )}
 
       <TableCard>
-        {absences?.length === 0 ? (
+        {showEmptyState ? (
           <EmptyState
             icon={CalendarX}
             title={status ? "No hay ausencias con ese estado" : "Todavía no registraste ausencias"}

@@ -106,7 +106,7 @@ def test_only_types_flagged_for_absenteeism_count_and_the_response_lists_them(cl
     assert summary["absence_days"] == 1
     assert [t["code"] for t in summary["included_types"]] == ["enfermedad"]
     assert [t["code"] for t in summary["excluded_types"]] == ["vacaciones"]
-    assert summary["total_absences"] == 2  # el total cuenta todos los tipos
+    assert summary["computable_absences"] == 1  # las vacaciones (planificadas) no se computan, igual que en el indice
 
 
 def test_seed_does_not_count_planned_absences(client, db_session):
@@ -172,7 +172,7 @@ def test_rate_rounding(client, db_session, hr):
 # --- otros indicadores y su periodo ---
 
 
-def test_total_absences_pending_validations_and_active_employees(client, db_session, hr, two):
+def test_computable_absences_pending_validations_and_active_employees(client, db_session, hr, two):
     first, second, sick = two
     mudanza = _type(db_session, code="mudanza")
     _approved(db_session, first, sick, "2026-03-03", "2026-03-04")
@@ -181,7 +181,8 @@ def test_total_absences_pending_validations_and_active_employees(client, db_sess
     _approved(db_session, second, sick, "2026-05-04", "2026-05-05", status=AbsenceStatus.PENDING)  # fuera del periodo
 
     summary = _summary(client, hr)
-    assert summary["total_absences"] == 2  # aprobada + pendiente del periodo (la rechazada y la de mayo no)
+    # Computables = las del indice: solo la aprobada de un tipo que cuenta (ni la pendiente ni la rechazada ni la de mayo)
+    assert summary["computable_absences"] == 1
     assert summary["pending_validations"] == 2  # estado de HOY, no depende del periodo
     assert summary["active_employees"] == 2
 
@@ -214,13 +215,15 @@ def test_by_area_uses_the_same_formula_and_adds_up(client, db_session, hr):
     total = _summary(client, hr)
     assert sum(r["available_days"] for r in rows.values()) == total["available_days"]
     assert sum(r["absence_days"] for r in rows.values()) == total["absence_days"]
-    assert sum(r["total_absences"] for r in rows.values()) == total["total_absences"]
+    assert sum(r["computable_absences"] for r in rows.values()) == total["computable_absences"] == 2
 
 
 def test_an_area_with_employees_and_no_absences_shows_zero(client, db_session, hr):
     _employee(db_session, "E1", area="Transporte")
     rows = _summary(client, hr, path="by-area")
-    assert rows == [{"area": "Transporte", "total_absences": 0, "absence_days": 0, "available_days": 10, "absenteeism_rate": 0.0}]
+    assert rows == [
+        {"area": "Transporte", "computable_absences": 0, "absence_days": 0, "available_days": 10, "absenteeism_rate": 0.0, "top_type": None}
+    ]
 
 
 def test_monthly_evolution(client, db_session, hr, two):

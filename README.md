@@ -11,7 +11,7 @@ Este proyecto es una aplicación web desarrollada como trabajo final de grado (T
 - **Registro centralizado de ausencias** desde múltiples canales
 - **Dashboard de indicadores** con KPIs en tiempo real: índice de ausentismo, validaciones pendientes, ausencias por área
 - **Sistema de validaciones** con flujo de aprobación/rechazo y comentarios del validador
-- **Módulo de reportes** con gráficos de evolución mensual y comparativo por área, exportables en CSV y PDF
+- **Módulo de reportes** con filtros de área, período y tipo: indicadores, evolución mensual del índice, índice por área, distribución por tipo, día de inicio, tiempo de validación y vacaciones pendientes; exportable en CSV (el PDF queda para una etapa posterior)
 - **Historial completo** con filtros por área, estado, tipo de ausencia y búsqueda por empleado o legajo
 - **Análisis predictivo** basado en datos históricos para detección de patrones de ausentismo
 - **Gestión de perfil de usuario** con control de sesiones y preferencias de notificación
@@ -175,10 +175,14 @@ La aplicación estará disponible en: `http://localhost:5173`
 | **Validaciones** | GET | `/api/v1/validations?status=pending\|approved\|rejected` | Listar validaciones por estado |
 | **Validaciones** | PUT | `/api/v1/validations/{id}/approve` | Aprobar (comentario opcional; confirmación si falta el certificado) |
 | **Validaciones** | PUT | `/api/v1/validations/{id}/reject` | Rechazar (comentario obligatorio) |
-| **Reportes** | GET | `/api/v1/reports/summary?from&to` | Resumen general de KPIs del período |
-| **Reportes** | GET | `/api/v1/reports/by-area` | Comparativo por área |
-| **Reportes** | GET | `/api/v1/reports/evolution` | Evolución mensual |
-| **Reportes** | GET | `/api/v1/reports/export/csv?from&to` | Exportar reporte en CSV (estados en español) |
+| **Reportes** | GET | `/api/v1/reports/summary?from&to&area_id&absence_type_id` | Indicadores del período: índice, días perdidos, ausencias computables y duración promedio |
+| **Reportes** | GET | `/api/v1/reports/by-area?…` | Índice (%) por área, con total, días y tipo más frecuente |
+| **Reportes** | GET | `/api/v1/reports/by-type?…` | Distribución por tipo de ausencia |
+| **Reportes** | GET | `/api/v1/reports/by-weekday?…` | Ausencias por día de la semana de inicio (lunes a domingo) |
+| **Reportes** | GET | `/api/v1/reports/evolution?to&months&area_id&absence_type_id` | Índice (%) mes a mes: 12 meses que terminan en `to` (como máximo, el mes en curso) |
+| **Reportes** | GET | `/api/v1/reports/validation-time?…` | Días hábiles promedio entre el registro y la resolución, general y por validador |
+| **Reportes** | GET | `/api/v1/reports/pending-vacations?area_id` | Vacaciones pendientes de gozar por área en el período vigente a hoy |
+| **Reportes** | GET | `/api/v1/reports/export/csv?from&to&area_id&absence_type_id` | Exportar ausencias en CSV, con los filtros elegidos (estados en español) |
 | **Usuarios** | GET | `/api/v1/users/me` | Perfil del usuario autenticado |
 | **Usuarios** | PUT | `/api/v1/users/me` | Actualizar perfil |
 
@@ -197,13 +201,23 @@ Cada endpoint declara explícitamente qué roles pueden usarlo (lista blanca por
 | Empleados: listar | ✅ | ✅ | ✅ | solo el suyo | ✅ |
 | Empleados: crear y editar | ✅ | ❌ | ❌ | ❌ | ✅ (la fecha de ingreso solo se edita por HR Manager) |
 | Ajustar saldos a mano | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Feriados: gestionar | ✅ | ❌ | ❌ | ❌ | ✅ |
+| Feriados: gestionar (leerlos, para el calendario y el cálculo de días, pueden todos) | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Áreas: gestionar (todos pueden listarlas) | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Usuarios: alta (invitación por correo), edición, reenvío de invitación, envío de cambio de contraseña y asignación de rol | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Resumen de usuarios | ❌ | ❌ | ❌ | ❌ | ✅ |
 | Mi perfil (solo lectura) y pedir cambio de contraseña por correo | ✅ | ✅ | ✅ | ✅ | ✅ |
 
+**Feriados:** solo Administrador IT los gestiona (pantalla, `POST/PUT/DELETE /holidays`, `/holidays/manage` y `/holidays/status`), y es el único que ve el aviso de "No hay feriados cargados". `GET /holidays` sigue abierto a todos los roles. Los feriados con fecha **anterior al mes en curso** no se pueden crear, editar ni borrar (400, "Los feriados de meses ya cerrados no se pueden modificar"): esos meses ya se liquidaron y cambiarían saldos de forma retroactiva. Los del mes en curso y los futuros sí; en la pantalla las filas de meses cerrados no tienen acciones.
+
 Variables de entorno relacionadas con el calendario laboral (`backend/.env.example`): `COMPANY_PROVINCE`, `TIMEZONE` y `HOLIDAY_NEXT_YEAR_WARNING_MONTH`.
+
+### 📅 Fechas de las ausencias
+
+RRHH cierra cada mes para la liquidación de sueldos y un mes cerrado no puede modificarse, por eso **no se pueden registrar ausencias con fecha de inicio anterior a hoy** (hoy según `TIMEZONE`, por defecto Argentina), para ningún tipo:
+
+- Aplica a `POST /absences`, `POST /me/absences` y `PUT /absences/{id}` (no se puede mover el inicio al pasado ni cambiar el tipo de una ausencia que ya empezó; sí se puede editar su motivo o su fecha de fin). Mensaje: "No se pueden registrar ausencias con fecha anterior a hoy".
+- **Excepción:** HR Manager, desde Gestión (`POST /absences`), puede registrar fechas pasadas **solo dentro del mes en curso** y con una **nota de carga fuera de término** obligatoria (`late_registration_note`, hasta 500 caracteres, distinta del motivo de la ausencia). La nota no es sensible: la ven HR Manager, Coordinador, Analista y el empleado, y aparece en el historial del detalle ("Registrada fuera de término por …"). Desde "Mis ausencias" HR Manager tiene la regla estricta.
+- `seed_demo` simula que cada ausencia se cargó en su momento (las de enfermedad, el mismo día de inicio).
 
 ### 📎 Documentación adjunta y tipos sensibles
 
@@ -216,6 +230,16 @@ Variables de entorno relacionadas con el calendario laboral (`backend/.env.examp
 ### 📊 Índice de ausentismo
 
 `días hábiles de ausencias aprobadas ÷ días hábiles disponibles de los empleados activos × 100`, por período. Solo suman los tipos con `absence_types.counts_for_absenteeism` (se configura en `LEAVE_RULES`; hoy quedan afuera vacaciones y día de cumpleaños por ser ausencias planificadas). El Dashboard muestra qué tipos se incluyen. El período en curso se mide hasta hoy; los días disponibles de cada empleado cuentan desde su fecha de ingreso. Después de migrar, ejecutá `python -m app.seed` para que los valores de `LEAVE_RULES` queden aplicados.
+
+**Una sola fórmula en todas las pantallas.** Dashboard y Reportes salen del mismo cálculo (`services/absenteeism.py`), así que si un número aparece en las dos, coincide:
+
+- **Ausencias computables** (antes "Total ausencias"): las ausencias que alimentan el índice, es decir, aprobadas, de tipos con `counts_for_absenteeism`, de empleados activos y con al menos un día hábil en el período. No incluye vacaciones ni las demás ausencias planificadas, ni las pendientes (esas están en "Validaciones pendientes"). **Días perdidos** = los días hábiles de esas ausencias; **duración promedio** = días perdidos ÷ ausencias computables.
+- **Filtros:** área, período y tipo; el tipo solo admite los que cuentan para el índice (uno planificado devuelve 400). El CSV respeta los filtros y lista las ausencias de todos los estados, con su estado.
+- **Evolución:** el índice (%), no la cantidad, de los 12 meses que terminan en el fin del período elegido. **Por área:** también el índice, porque las áreas tienen distinta cantidad de empleados.
+- **Día de la semana:** cuenta las ausencias que *empiezan* dentro del período.
+- **Tiempo de validación:** días hábiles (sin fines de semana ni feriados que excluyen días hábiles, la misma lógica del saldo) desde el día del registro, sin contarlo, hasta el de la resolución, contándolo. Mide las validaciones resueltas dentro del período, de **todos** los tipos (es una métrica de proceso), y se lista por validador en orden alfabético, no por rapidez.
+- **Vacaciones pendientes de gozar:** saldo de vacaciones de los empleados activos en el período vigente a hoy; no depende del período ni del tipo elegidos, y un saldo excedido no resta a los demás.
+- **Gráficos:** componentes compartidos (`frontend/src/components/charts/`, recharts) con los colores del sistema de diseño; cada uno tiene título con unidad y período, el valor escrito y una alternativa en tabla ("Ver como tabla"). No hay rankings de empleados.
 
 ### ✉️ Correo, activación de cuentas y cambio de contraseña
 
@@ -230,13 +254,17 @@ Variables de entorno relacionadas con el calendario laboral (`backend/.env.examp
 
 ## 🧪 Datos de demostración
 
-`python -m app.seed_demo` (desde `backend/`, con el venv activo) carga una empresa ficticia de logística y transporte: 12 empleados con cuenta de usuario (8 de Transporte, 2 de Administración —con 1 Coordinador—, 1 Analista de Recursos Humanos y 1 de Sistemas) y unas 52 ausencias de los últimos 12 meses, con más ausencias en Transporte, más enfermedad en invierno, vacaciones en verano y 7 pendientes recientes para probar *Validaciones*.
+`python -m app.seed_demo` (desde `backend/`, con el venv activo) carga una empresa ficticia de logística y transporte: 12 empleados con cuenta de usuario (8 de Transporte, 2 de Administración —con 1 Coordinador—, 1 Analista de Recursos Humanos y 1 de Sistemas) y unas 52 ausencias de los últimos 12 meses (más ausencias en Transporte, más enfermedad en invierno, vacaciones en verano y 7 pendientes recientes para probar *Validaciones*), más 20 solicitudes **a futuro** ya cargadas.
 
 - **Solo desarrollo:** se rechaza si `ENVIRONMENT` no es `development`, `dev` o `local`. Antes de escribir muestra la base de destino y pide confirmación (`--yes` la omite).
 - **Contraseña:** todas las cuentas de demo (`nombre.apellido@demo.example.com`) quedan activadas con la contraseña de `DEMO_PASSWORD` en `backend/.env`; si falta, el script se detiene. Nunca está en el código.
 - **Requisitos:** haber corrido antes `python -m app.seed` (roles, tipos de ausencia, feriados 2025, 2026 y 2027 parcial). El script verifica que haya feriados cargados para todos los años que abarcan las ausencias y, si falta alguno, se detiene.
 - **Qué se usa:** las ausencias pasan por las mismas validaciones del sistema (saldo, tope por evento, superposición, días hábiles). Los autores y el validador (el Coordinador de Administración, que no puede validar sus propias ausencias) son solo cuentas de demo.
-- **Repetir:** si ya hay datos de demo, el script se detiene; `--reset` borra **solo** las filas de demo (emails `@demo.example.com` y legajos `DEMO-*`) y las vuelve a crear. Los datos son reproducibles (semilla fija) y las fechas se calculan respecto del día de la corrida.
+- **Ausencias a futuro:** de hoy al próximo fin de febrero (con un piso de 30 días: si faltan menos, la ventana llega al febrero siguiente y hacen falta sus feriados). Son 20: 13 vacaciones (de 5 a 15 días corridos, concentradas en la segunda quincena de diciembre, enero y febrero), 3 de estudios, 2 días de cumpleaños, 1 mudanza y 1 matrimonio; nunca enfermedad ni ART. Las que empiezan en los próximos 14 días son en su mayoría aprobadas y las más lejanas, en su mayoría pendientes; hay una vacación rechazada por superposición con otras dos personas del área. Siempre hay al menos 2 vacaciones aprobadas en curso durante la semana de la corrida (áreas distintas), para que se vean en el calendario.
+  - **Carga simulada:** cada una se registró entre 1 y 30 días antes de hoy (nunca después de hoy ni de su inicio); las aprobadas y la rechazada se validaron después de cargarse y antes de las 00:00 de hoy (hora de `TIMEZONE`). El validador nunca es el empleado ni quien la cargó, y la Coordinadora no valida las suyas.
+  - **Mismas reglas que la API** (saldo del período, tope por evento, superposición, días hábiles con feriados, fecha no pasada) y, solo en la demo, un **tope de vacaciones simultáneas por área** (2 en Transporte, 1 en Administración; Recursos Humanos y Sistemas tienen una persona). Lo que no cumple se descarta y se informa el motivo en el resumen; si quedan menos de 15, el script se detiene.
+  - El resumen final separa **pasadas** (inicio anterior a hoy) y **futuras**, por estado y por mes de inicio.
+- **Repetir:** si ya hay datos de demo, el script se detiene; `--reset` borra **solo** las filas de demo (emails `@demo.example.com` y legajos `DEMO-*`, con sus ausencias pasadas y futuras) y las vuelve a crear. Los datos son reproducibles (semilla fija) y las fechas se calculan respecto del día de la corrida.
 
 ---
 
@@ -262,7 +290,7 @@ Funcionalidades fuera del alcance actual, anotadas para etapas futuras:
 - **Coordinador limitado a su área:** hoy el Coordinador ve y valida las ausencias de todas las áreas; falta el vínculo usuario → área.
 - **Provincia por empleado:** hoy la provincia de la empresa se define para todos con `COMPANY_PROVINCE` (`.env`) y determina qué feriados no nacionales cuentan como no hábiles.
 - **Carga de feriados de cada año:** `seed.py` incluye 2025, 2026 y 2027 parcial (fuente: ArgentinaDatos, a verificar contra el Boletín Oficial). Para 2028 cargar los feriados desde la pantalla *Gestión → Feriados* o ampliando `HOLIDAYS` en el seed. Editar un feriado recalcula los saldos de forma retroactiva.
-- **Feriados 2027 pendientes de decreto:** el seed no incluye los trasladables ni los días puente porque a noviembre de 2026 no hay decreto publicado. Cargarlos desde *Gestión → Feriados* cuando salga. Las fechas provisorias (regla de la Ley 27.399, solo de referencia, a confirmar contra el decreto) son:
+- **Feriados 2027 pendientes de decreto:** el seed no incluye los trasladables ni los días puente porque a noviembre de 2026 no hay decreto publicado. Cargarlos desde *Gestión → Feriados* (solo Administrador IT) cuando salga. Las fechas provisorias (regla de la Ley 27.399, solo de referencia, a confirmar contra el decreto) son:
 
   | Feriado | Fecha original | Fecha provisoria |
   |---|---|---|
@@ -276,6 +304,8 @@ Funcionalidades fuera del alcance actual, anotadas para etapas futuras:
 - **Límite de solicitudes por IP** en los endpoints públicos de contraseña (hoy el límite es por usuario).
 - **Revisar si el rol "Sin rol" y la pantalla de cuenta pendiente siguen haciendo falta:** el autorregistro se eliminó (las cuentas las crea Administrador IT con un rol), así que ya no se crean cuentas nuevas en ese estado. Hoy se conservan para las cuentas que ya existían así.
 - **Cierre de períodos con saldos congelados:** hoy los días usados se calculan al consultar, por lo que un cambio retroactivo (por ejemplo, quitar un feriado) puede dejar un saldo negativo, que se muestra en rojo. Falta un cierre de período que congele los saldos y los días usados de los períodos terminados.
+- **Cierre de período explícito:** hoy "el mes en curso" es la única frontera de la excepción de HR Manager, así que el día 3 ya no se puede cargar un 28 del mes anterior aunque la liquidación siga abierta. Falta que RRHH marque cada mes como cerrado para liquidación y que esa marca (no el calendario) decida qué fechas se pueden cargar.
+- **Módulo de Documentación:** una pantalla con las ausencias que esperan certificado (hoy solo se avisa en el detalle y en la validación con `certificate_missing`).
 - **Ajuste manual de saldos desde la interfaz:** existe `PUT /employees/{id}/balance` (HR Manager), pero todavía no hay pantalla para usarlo.
 
 ---
@@ -362,7 +392,7 @@ curl -X POST http://localhost:8000/api/v1/absences \
 ### Obtener reporte por área
 
 ```bash
-curl "http://localhost:8000/api/v1/reports/by-area?period=2025-10" \
+curl "http://localhost:8000/api/v1/reports/by-area?from=2025-10-01&to=2025-10-31" \
   -H "Authorization: Bearer TU_TOKEN_JWT"
 ```
 

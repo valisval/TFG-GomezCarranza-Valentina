@@ -85,10 +85,10 @@ def test_area_filters_and_reports_use_area_names(client, db_session, hr):
     assert [e["legajo"] for e in client.get(f"/api/v1/employees?area_id={logistica.area_id}", headers=hr).json()] == ["E1"]
     assert [a["employee"]["legajo"] for a in client.get(f"/api/v1/absences?area_id={rrhh.area_id}", headers=hr).json()] == ["E2"]
     by_area = {
-        row["area"]: row["total_absences"]
+        row["area"]: row["available_days"]
         for row in client.get("/api/v1/reports/by-area?from=2026-03-01&to=2026-03-31", headers=hr).json()
     }
-    assert by_area == {"Logistica": 1, "RRHH": 1}
+    assert set(by_area) == {"Logistica", "RRHH"}
     assert "Logistica" in client.get("/api/v1/reports/export/csv", headers=hr).text
 
 

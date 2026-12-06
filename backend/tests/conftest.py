@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -50,6 +52,20 @@ def mail_outbox(monkeypatch):
     mail.outbox.clear()
     yield mail.outbox
     mail.outbox.clear()
+
+
+# "Hoy" de los tests: anterior a las fechas fijas que usan, para que la regla de "no registrar ausencias con fecha
+# anterior a hoy" no dependa del dia en que se corre la suite. Los tests de esa regla (y los que ya fijaban el
+# reloj) lo reemplazan con monkeypatch.
+TEST_TODAY = date(2026, 1, 1)
+
+
+@pytest.fixture(autouse=True)
+def frozen_today(monkeypatch):
+    from app.services import clock
+
+    monkeypatch.setattr(clock, "today", lambda: TEST_TODAY)
+    return TEST_TODAY
 
 
 @pytest.fixture(autouse=True)

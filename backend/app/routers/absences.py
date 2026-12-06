@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.core.roles import ABSENCE_ROLES
+from app.core.roles import ABSENCE_ROLES, HR_MANAGER
 from app.dependencies import require_roles
 from app.models.absence import Absence, AbsenceStatus
 from app.models.absence_type import AbsenceType
@@ -13,7 +13,7 @@ from app.models.user import User
 from app.schemas.absence import AbsenceCreate, AbsenceCreated, AbsenceRead, AbsenceUpdate
 from app.schemas.absence_detail import AbsenceDetail
 from app.services.absence_view import build_detail, build_read, build_reads
-from app.services.absences import register_absence
+from app.services.absences import check_not_moved_to_past, register_absence
 from app.services.balances import is_employee_role, own_employee_id, resolve_employee_id, validate_absence
 
 router = APIRouter(prefix="/absences", tags=["Ausencias"])
@@ -73,8 +73,11 @@ def create_absence(
     if not absence_type:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tipo de ausencia no encontrado")
 
+    # Solo HR Manager, desde Gestion, puede registrar con fecha pasada (dentro del mes en curso y con nota)
     return register_absence(
-        db, employee, absence_type, payload.start_date, payload.end_date, payload.reason, current_user
+        db, employee, absence_type, payload.start_date, payload.end_date, payload.reason, current_user,
+        allow_late=current_user.role.name == HR_MANAGER,
+        late_registration_note=payload.late_registration_note,
     )
 
 
@@ -114,6 +117,8 @@ def update_absence(
     for field in ("absence_type_id", "start_date", "end_date"):
         if field in changes and changes[field] is None:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"{field} no puede ser nulo")
+
+    check_not_moved_to_past(absence, changes)
 
     absence_type_id = changes.get("absence_type_id", absence.absence_type_id)
     absence_type = db.query(AbsenceType).filter(AbsenceType.id == absence_type_id).first()

@@ -10,6 +10,7 @@ import {
 import { CARD, INPUT, LABEL, TD, TH } from "../components/common/ui.js";
 import { PROVINCES, jurisdictionLabel } from "../config/provinces.js";
 import { formatDate } from "../constants/absences.js";
+import { firstOfMonth, todayInArgentina } from "../utils/dates.js";
 
 const KIND_LABELS = { feriado: "Feriado", no_laborable: "Día no laborable" };
 
@@ -31,6 +32,10 @@ export default function Holidays() {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
 
+  // Los meses anteriores al actual ya se liquidaron: sus feriados no se crean, editan ni borran.
+  const firstOpenDay = firstOfMonth(todayInArgentina());
+  const isClosed = (day) => day < firstOpenDay;
+
   const load = () => {
     setError("");
     listHolidaysForManagement(year)
@@ -46,7 +51,8 @@ export default function Holidays() {
   }, []);
 
   const openNew = () => {
-    setForm(emptyForm(year));
+    const blank = emptyForm(year);
+    setForm({ ...blank, date: blank.date < firstOpenDay ? firstOpenDay : blank.date });
     setFormError("");
     setEditing("new");
   };
@@ -105,7 +111,7 @@ export default function Holidays() {
           <p className="mt-1 text-[13.5px] text-[#8492a6]">
             Los días hábiles excluyen los feriados nacionales y los de la provincia de la empresa
             {companyProvince ? ` (${jurisdictionLabel(companyProvince)})` : " (sin configurar: solo nacionales)"}.
-            Los cambios afectan los saldos de forma retroactiva.
+            Los cambios afectan los saldos de forma retroactiva, por eso los feriados de meses ya cerrados no se pueden modificar.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -132,7 +138,7 @@ export default function Holidays() {
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className={LABEL}>Fecha</label>
-              <input type="date" name="date" required value={form.date} onChange={handleChange} className={INPUT} />
+              <input type="date" name="date" required min={firstOpenDay} value={form.date} onChange={handleChange} className={INPUT} />
             </div>
             <div className="lg:col-span-3">
               <label className={LABEL}>Nombre</label>
@@ -204,12 +210,20 @@ export default function Holidays() {
                 <td className={TD}>{jurisdictionLabel(holiday.jurisdiction)}</td>
                 <td className={TD}>{holiday.excludes_business_days ? "Sí" : "No"}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-right text-[13px] font-semibold">
-                  <button type="button" onClick={() => openEdit(holiday)} className="mr-4 text-brand hover:underline">
-                    Editar
-                  </button>
-                  <button type="button" onClick={() => handleDelete(holiday)} className="text-[#DC2626] hover:underline">
-                    Eliminar
-                  </button>
+                  {isClosed(holiday.date) ? (
+                    <span className="font-normal text-[#8492a6]" title="Ese mes ya se liquidó">
+                      Mes cerrado
+                    </span>
+                  ) : (
+                    <>
+                      <button type="button" onClick={() => openEdit(holiday)} className="mr-4 text-brand hover:underline">
+                        Editar
+                      </button>
+                      <button type="button" onClick={() => handleDelete(holiday)} className="text-[#DC2626] hover:underline">
+                        Eliminar
+                      </button>
+                    </>
+                  )}
                 </td>
               </tr>
             ))}

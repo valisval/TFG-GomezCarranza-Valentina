@@ -1,5 +1,6 @@
 from collections import Counter
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -16,7 +17,7 @@ from app.models.role import Role
 from app.models.user import User
 from app.models.validation import Validation
 from app.seed import ABSENCE_TYPES, HOLIDAYS, LEAVE_RULES, VACATION_QUOTA_RULE
-from app.seed_demo import DemoError, run
+from app.seed_demo import AREA_VACATION_CAP, FUTURE_PLAN, DemoError, future_window_end, run
 from app.services.balances import get_balance
 from app.services.vacations import SeniorityQuotaRule, vacation_days
 
@@ -95,19 +96,21 @@ def test_stops_if_holidays_are_missing_for_a_spanned_year(base, missing_year):
 
 
 def test_holiday_check_covers_every_year_in_the_window(base):
-    with pytest.raises(DemoError, match="2027"):  # hoy + 35 dias cae en 2027 y no hay feriados 2027
-        _run(base, today=date(2026, 12, 20))
-    # con una ventana dentro de 2025-2026 si corre
+    with pytest.raises(DemoError, match="2028"):  # hoy + 35 dias cae en 2028 y no hay feriados 2028
+        _run(base, today=date(2027, 12, 20))
+    # con una ventana dentro de 2025-2027 si corre
     assert _run(base, today=date(2026, 6, 20)).absences
 
 
 def test_seed_loads_2025_holidays_with_the_october_correction():
     h2025 = {day: (kind, excludes) for day, _, kind, jurisdiction, excludes in HOLIDAYS if day.year == 2025 and jurisdiction is None}
-    assert len(h2025) == 19
+    assert len(h2025) == 20
     assert h2025[date(2025, 10, 10)] == ("feriado", True)  # trasladado del 12/10: feriado, no puente
     assert date(2025, 10, 12) not in h2025
     puentes = sorted(day for day, (kind, _) in h2025.items() if kind == "no_laborable")
-    assert puentes == [date(2025, 5, 2), date(2025, 8, 15), date(2025, 11, 21)]
+    # el Jueves Santo (17/4) tambien es no laborable pero no es un puente turistico
+    assert h2025[date(2025, 4, 17)] == ("no_laborable", False)
+    assert puentes == [date(2025, 4, 17), date(2025, 5, 2), date(2025, 8, 15), date(2025, 11, 21)]
     assert all(excludes is False for day, (kind, excludes) in h2025.items() if kind == "no_laborable")
 
 
@@ -167,9 +170,16 @@ def test_hire_dates_cover_every_vacation_tier_and_the_proportional_case(base):
 # --- ausencias ---
 
 
+def _split(base, result):
+    """(historial y pendientes recientes, futuras del plan a futuro)."""
+    future_ids = {a.id for a in result.future}
+    absences = base.query(Absence).all()
+    return [a for a in absences if a.id not in future_ids], [a for a in absences if a.id in future_ids]
+
+
 def test_absence_volume_states_and_window(base):
     result = _run(base)
-    absences = base.query(Absence).all()
+    absences, _ = _split(base, result)
     assert 40 <= len(absences) <= 60
 
     states = Counter(a.status for a in absences)
@@ -298,7 +308,8 @@ def test_reset_only_deletes_demo_rows(base):
 
     second = _run(base, reset=True)
 
-    assert second.deleted == {"usuarios": 12, "empleados": 12, "ausencias": 52}
+    assert second.deleted == {"usuarios": 12, "empleados": 12, "ausencias": 52 + len(second.future)}
+    assert base.query(Absence).filter(Absence.start_date >= TODAY).count() > 20  # las futuras tambien se recrearon
     assert base.query(User).count() == 12 + 3 and base.query(Employee).count() == 12 + 1
     for email in ("mia@example.com", "otro@mail.demo.example.com", "demo@demo.example.com.ar"):
         assert base.query(User).filter_by(email=email).count() == 1
@@ -361,3 +372,175 @@ def test_cli_asks_for_confirmation_and_cancels_without_writing(base, monkeypatch
     out = capsys.readouterr().out
     assert "Base de datos destino" in out and "Cancelado" in out
     assert base.query(User).count() == 0
+
+
+def test_every_demo_absence_is_loaded_on_or_before_its_start_date(base):
+    """La regla "no se registran ausencias con fecha anterior a hoy" vale tambien para la demo: cada ausencia simula
+    haberse cargado el dia de inicio o antes (la enfermedad, el mismo dia), y nunca en el futuro."""
+    from zoneinfo import ZoneInfo
+
+    result = _run(base)
+    assert result.absences
+    zone = ZoneInfo(settings.TIMEZONE)
+    for absence in base.query(Absence).all():
+        loaded_on = absence.created_at.astimezone(zone).date()
+        assert loaded_on <= absence.start_date, (absence.id, loaded_on, absence.start_date)
+        assert loaded_on <= TODAY
+    sick = [a for a in base.query(Absence).all() if a.absence_type.code == "enfermedad"]
+    assert sick and all(a.created_at.astimezone(zone).date() <= a.start_date for a in sick)
+
+
+# --- ausencias futuras ---
+
+ZONE = ZoneInfo(settings.TIMEZONE)
+
+
+def _type_codes(base):
+    return {t.id: t.code for t in base.query(AbsenceType).all()}
+
+
+def test_future_window_ends_at_the_next_february_with_a_30_day_floor():
+    assert future_window_end(date(2026, 12, 6)) == date(2027, 2, 28)
+    assert future_window_end(date(2027, 1, 15)) == date(2027, 2, 28)  # faltan 44 dias: alcanza
+    assert future_window_end(date(2027, 1, 29)) == date(2027, 2, 28)  # faltan justo 30: alcanza
+    assert future_window_end(date(2027, 1, 30)) == date(2028, 2, 29)  # faltan 29: se extiende (2028 es bisiesto)
+    assert future_window_end(date(2026, 6, 20)) == date(2027, 2, 28)
+    assert future_window_end(date(2026, 3, 1)) == date(2027, 2, 28)
+
+
+def test_future_absences_volume_window_states_and_types(base):
+    result = _run(base)
+    future = result.future
+    codes = _type_codes(base)
+    end = future_window_end(TODAY)
+
+    assert len(FUTURE_PLAN) == 20 and 15 <= len(future) <= 25
+    for absence in future:
+        assert TODAY <= absence.start_date and absence.end_date <= end
+        assert codes[absence.absence_type_id] not in ("enfermedad", "art")  # no se planifican
+
+    vacations = [a for a in future if codes[a.absence_type_id] == "vacaciones"]
+    assert len(vacations) > len(future) / 2  # mayoria vacaciones
+    assert all(5 <= (a.end_date - a.start_date).days + 1 <= 15 for a in vacations)
+    assert {codes[a.absence_type_id] for a in future} >= {"estudios", "mudanza", "matrimonio", "cumpleanos"}
+    far = [a for a in vacations if a.start_date > TODAY + timedelta(days=14)]
+    summer = [a for a in far if a.start_date.month in (1, 2) or (a.start_date.month == 12 and a.start_date.day >= 16)]
+    assert len(summer) == len(far)  # concentradas en la segunda quincena de diciembre, enero y febrero
+
+    near = [a for a in future if a.start_date <= TODAY + timedelta(days=14)]
+    far_all = [a for a in future if a.start_date > TODAY + timedelta(days=14)]
+    assert near and far_all
+    assert sum(a.status == AbsenceStatus.APPROVED for a in near) > len(near) / 2  # proximas: mayoria aprobadas
+    assert sum(a.status == AbsenceStatus.PENDING for a in far_all) > len(far_all) / 2  # lejanas: predominan pendientes
+    assert sum(a.status == AbsenceStatus.APPROVED for a in far_all) >= 1
+    rejected = [a for a in future if a.status == AbsenceStatus.REJECTED]
+    assert rejected
+    comments = {v.absence_id: v.comment for v in base.query(Validation).all()}
+    assert all(comments[a.id] and "Superposición" in comments[a.id] for a in rejected)
+
+
+def test_future_absences_are_loaded_in_the_past_and_validated_in_between(base):
+    result = _run(base)
+    midnight = datetime.combine(TODAY, time.min, tzinfo=ZONE).astimezone(timezone.utc)
+    validations = {v.absence_id: v for v in base.query(Validation).all()}
+    assert result.future
+    for absence in result.future:
+        loaded_on = absence.created_at.astimezone(ZONE).date()
+        assert TODAY - timedelta(days=30) <= loaded_on <= TODAY - timedelta(days=1) or loaded_on == absence.employee.hire_date
+        assert loaded_on < TODAY and loaded_on <= absence.start_date  # nunca en el futuro ni despues del inicio
+        validation = validations.get(absence.id)
+        if absence.status == AbsenceStatus.PENDING:
+            assert validation is None
+        else:
+            validated_at = validation.validated_at.replace(tzinfo=timezone.utc) if validation.validated_at.tzinfo is None else validation.validated_at
+            created_at = absence.created_at.replace(tzinfo=timezone.utc) if absence.created_at.tzinfo is None else absence.created_at
+            assert created_at < validated_at < midnight
+
+
+def test_future_absences_respect_balances_overlaps_and_validators(base):
+    result = _run(base)
+    users = {p.employee.id: p.user.id for p in result.people}
+    validations = {v.absence_id: v for v in base.query(Validation).all()}
+    for absence in result.future:
+        validation = validations.get(absence.id)
+        if validation:
+            assert validation.validator_id == result.coordinator.user.id
+            assert validation.validator_id not in (users[absence.employee_id], absence.created_by_id)
+    assert all(a.status == AbsenceStatus.PENDING for a in base.query(Absence).filter_by(employee_id=result.coordinator.employee.id))
+    # las rechazadas no descuentan: los saldos se calculan sobre pendientes y aprobadas y ninguno queda excedido
+    for row in base.query(LeaveBalance).all():
+        absence_type = row.absence_type
+        reference = date(row.year, absence_type.period_start_month, absence_type.period_start_day)
+        assert get_balance(base, row.employee, absence_type, reference)["available_days"] >= 0, (row.employee.legajo, absence_type.code)
+    vacations = base.query(AbsenceType).filter_by(code="vacaciones").one()
+    for person in result.people:
+        balance = get_balance(base, person.employee, vacations, date(2026, 12, 20))
+        assert balance["available_days"] >= 0
+
+
+def test_no_more_people_of_an_area_on_vacation_than_the_cap(base):
+    result = _run(base)
+    area_of = {p.employee.id: p.spec.area for p in result.people}
+    vacations = [
+        a for a in base.query(Absence).all()
+        if a.absence_type.code == "vacaciones" and a.status != AbsenceStatus.REJECTED and a.end_date >= TODAY  # el tope rige para lo que viene
+    ]
+    for area, cap in AREA_VACATION_CAP.items():
+        mine = [a for a in vacations if area_of[a.employee_id] == area]
+        day = min(a.start_date for a in mine)
+        while day <= max(a.end_date for a in mine):
+            assert sum(1 for a in mine if a.start_date <= day <= a.end_date) <= cap, (area, day)
+            day += timedelta(days=1)
+    # la rechazada pide fechas sobre las que ya habia 2 personas de Transporte de vacaciones
+    rejected = [a for a in result.future if a.status == AbsenceStatus.REJECTED][0]
+    overlapping = [
+        a for a in vacations
+        if area_of[a.employee_id] == "Transporte" and a.start_date <= rejected.end_date and a.end_date >= rejected.start_date
+    ]
+    assert len(overlapping) >= 2 and area_of[rejected.employee_id] == "Transporte"
+
+
+def test_two_approved_absences_are_in_progress_the_week_after_the_run(base):
+    result = _run(base)
+    week_end = TODAY + timedelta(days=7)
+    in_course = [
+        a for a in result.future
+        if a.status == AbsenceStatus.APPROVED and a.start_date <= week_end and a.end_date >= TODAY
+    ]
+    assert len(in_course) >= 2
+    vacations = [a for a in in_course if a.absence_type.code == "vacaciones"]
+    assert len({a.employee.area_ref.name for a in vacations}) >= 2
+    assert all(a.end_date >= week_end for a in vacations)  # siguen en curso toda la semana
+
+
+@pytest.mark.parametrize("today", [date(2026, 6, 20), date(2026, 12, 6), date(2027, 1, 15), date(2026, 3, 1)])
+def test_future_plan_works_with_other_run_dates(base, today):
+    result = _run(base, today=today)
+    end = future_window_end(today)
+    assert 15 <= len(result.future) <= 25
+    assert all(today <= a.start_date and a.end_date <= end for a in result.future)
+    assert sum(1 for a in result.future if a.status == AbsenceStatus.APPROVED and a.start_date <= today + timedelta(days=7)) >= 2
+
+
+def test_discarded_future_absences_are_reported_with_a_reason(base):
+    result = _run(base)
+    for code, status, reason in result.discarded:
+        assert code and status and reason
+    text = seed_demo.summarize(result, base)
+    assert "Pasadas" in text and "Futuras" in text
+    if result.discarded:
+        assert "descartadas" in text
+
+
+def test_summary_separates_past_and_future_by_status_and_month(base):
+    result = _run(base)
+    text = seed_demo.summarize(result, base)
+    past, upcoming = text.split("Futuras (inicio desde hoy)")
+    assert "Pasadas (inicio anterior a hoy)" in past and "dic 2026" in upcoming and "ene 2027" in upcoming
+    assert "aprobadas" in upcoming and "pendientes" in upcoming and "rechazadas" in upcoming
+
+
+def test_future_generation_stops_if_the_year_of_the_window_has_no_holidays(base):
+    with pytest.raises(DemoError, match="2028"):
+        _run(base, today=date(2027, 1, 30))  # la ventana llega a feb/2028
+    assert base.query(Absence).count() == 0

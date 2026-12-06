@@ -1,8 +1,8 @@
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.absence import AbsenceStatus
+from app.models.absence import LATE_NOTE_MAX_LENGTH, AbsenceStatus
 from app.schemas.employee import EmployeeRead
 
 
@@ -28,6 +28,8 @@ class AbsenceBase(BaseModel):
     start_date: date
     end_date: date
     reason: str | None = None
+    # Solo la usa HR Manager al registrar con fecha pasada (obligatoria en ese caso); se ignora en el resto.
+    late_registration_note: str | None = Field(default=None, max_length=LATE_NOTE_MAX_LENGTH)
 
 
 class AbsenceCreate(AbsenceBase):

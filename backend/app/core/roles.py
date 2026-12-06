@@ -16,6 +16,9 @@ USER_ADMIN_ROLES = (ADMIN_IT,)
 AREA_ADMIN_ROLES = (ADMIN_IT,)
 # Datos maestros que gestionan RRHH e IT: empleados, areas y feriados (IT sigue sin ver ausencias ni saldos).
 MASTER_DATA_ROLES = (HR_MANAGER, ADMIN_IT)
+# Feriados (alta, edicion, baja y estado de carga): solo Administrador IT. Editarlos recalcula saldos de forma retroactiva.
+# Leer los que rigen (GET /holidays) sigue abierto a todos los roles: lo usan el calendario y el calculo de dias.
+HOLIDAY_ADMIN_ROLES = (ADMIN_IT,)
 # Roles que solo Administrador IT puede asignar (o quitar).
 PRIVILEGED_ROLES = (ADMIN_IT, HR_MANAGER)
 
