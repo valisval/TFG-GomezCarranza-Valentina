@@ -16,7 +16,7 @@ export default function LoginLayout({ children }) {
           <span className="flex h-[38px] w-[38px] items-center justify-center rounded-control bg-prussian text-ice">
             <Check size={20} strokeWidth={2.6} aria-hidden="true" />
           </span>
-          <span className="font-display text-[21px] font-bold tracking-[-0.02em] text-ink">AbsenceFlow</span>
+          <span className="font-display text-[21px] font-bold tracking-[-0.02em] text-ink">Nexora</span>
         </div>
 
         <main className="flex flex-1 items-center justify-center py-10">
@@ -24,7 +24,7 @@ export default function LoginLayout({ children }) {
         </main>
 
         <footer className="text-label font-normal normal-case tracking-normal text-ink-muted">
-          AbsenceFlow Logistics Platform © {new Date().getFullYear()}
+          Nexora © {new Date().getFullYear()}
         </footer>
       </div>
     </div>

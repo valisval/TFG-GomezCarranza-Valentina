@@ -111,21 +111,21 @@ def send_activation_mail(email: str, full_name: str, raw_token: str) -> bool:
     hours = settings.ACTIVATION_TOKEN_HOURS
     body = (
         f"Hola {full_name},\n\n"
-        "Un administrador creó tu cuenta en AbsenceFlow. Para activarla y elegir tu contraseña, ingresá al "
+        "Un administrador creó tu cuenta en Nexora. Para activarla y elegir tu contraseña, ingresá al "
         f"siguiente enlace (sirve una sola vez y vence en {hours} horas):\n\n"
         f"{_link(ACTIVATION_PATH, raw_token)}\n\n"
         "Si no esperabas este mensaje, podés ignorarlo.\n"
     )
-    return send_mail(email, "Activá tu cuenta en AbsenceFlow", body)
+    return send_mail(email, "Activá tu cuenta en Nexora", body)
 
 
 def send_reset_mail(email: str, full_name: str, raw_token: str) -> bool:
     minutes = settings.PASSWORD_RESET_TOKEN_MINUTES
     body = (
         f"Hola {full_name},\n\n"
-        "Recibimos un pedido para cambiar tu contraseña de AbsenceFlow. Para elegir una nueva, ingresá al "
+        "Recibimos un pedido para cambiar tu contraseña de Nexora. Para elegir una nueva, ingresá al "
         f"siguiente enlace (sirve una sola vez y vence en {minutes} minutos):\n\n"
         f"{_link(RESET_PATH, raw_token)}\n\n"
         "Si no lo pediste vos, ignorá este mensaje: tu contraseña no cambia.\n"
     )
-    return send_mail(email, "Cambio de contraseña en AbsenceFlow", body)
+    return send_mail(email, "Cambio de contraseña en Nexora", body)

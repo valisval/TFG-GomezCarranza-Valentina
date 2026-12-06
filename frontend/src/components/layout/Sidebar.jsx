@@ -44,11 +44,11 @@ export default function Sidebar({ isMobile, collapsed, onToggleCollapse, mobileO
       {...(hiddenOffscreen ? { inert: "", "aria-hidden": true } : {})}
     >
       <div className={`flex items-center gap-[11px] py-[22px] ${showLabels ? "pl-5 pr-[18px]" : "justify-center"}`}>
-        <Link to="/" aria-label="AbsenceFlow, ir al inicio" className={`flex min-w-0 items-center gap-[11px] rounded-lg text-white hover:text-white ${showLabels ? "flex-1" : ""}`}>
+        <Link to="/" aria-label="Nexora, ir al inicio" className={`flex min-w-0 items-center gap-[11px] rounded-lg text-white hover:text-white ${showLabels ? "flex-1" : ""}`}>
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-control bg-ice text-prussian">
             <Check size={19} strokeWidth={2.6} aria-hidden="true" />
           </span>
-          {showLabels && <span className="whitespace-nowrap font-display text-[19px] font-bold tracking-[-0.02em]">AbsenceFlow</span>}
+          {showLabels && <span className="whitespace-nowrap font-display text-[19px] font-bold tracking-[-0.02em]">Nexora</span>}
         </Link>
         {isMobile && (
           <button type="button" onClick={onCloseMobile} aria-label="Cerrar menú" className={iconButton}>

@@ -1,8 +1,8 @@
-# TFG-GomezCarranza-Valentina
+# Nexora
 
 ## 📋 Descripción
 
-Este proyecto es una aplicación web desarrollada como trabajo final de grado (TFG) el cual centraliza el registro de ausencias, automatiza su clasificación y proporciona herramientas de análisis histórico para la toma de decisiones del área de Recursos Humanos.
+**Nexora** es una aplicación web desarrollada como trabajo final de grado (TFG) el cual centraliza el registro de ausencias, automatiza su clasificación y proporciona herramientas de análisis histórico para la toma de decisiones del área de Recursos Humanos.
 
 ---
 
@@ -145,7 +145,7 @@ Editar el archivo `.env`:
 
 ```env
 VITE_API_URL=http://localhost:8000/api/v1
-VITE_APP_NAME=AbsenceFlow
+VITE_APP_NAME=Nexora
 ```
 
 Iniciar el servidor de desarrollo:

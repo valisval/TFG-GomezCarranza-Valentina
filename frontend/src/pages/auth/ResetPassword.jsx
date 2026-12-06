@@ -17,7 +17,7 @@ const COPY = {
   },
   activation: {
     title: "Activá tu cuenta",
-    subtitle: "Elegí la contraseña con la que vas a ingresar a AbsenceFlow.",
+    subtitle: "Elegí la contraseña con la que vas a ingresar a Nexora.",
     button: "Activar cuenta",
     done: "Tu cuenta quedó activada. Ya podés iniciar sesión.",
   },

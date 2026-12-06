@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     SMTP_PORT: int = 587
     SMTP_USER: str = ""
     SMTP_PASSWORD: str = ""
-    SMTP_FROM: str = "AbsenceFlow <no-reply@localhost>"
+    SMTP_FROM: str = "Nexora <no-reply@localhost>"
     SMTP_STARTTLS: bool = True
     # URL base del front, para armar los enlaces de los correos
     FRONTEND_URL: str = "http://localhost:5173"
@@ -55,7 +55,7 @@ class Settings(BaseSettings):
     # Contrasena de las cuentas de demostracion (solo para `python -m app.seed_demo`; nunca en el codigo)
     DEMO_PASSWORD: str | None = None
 
-    APP_NAME: str = "AbsenceFlow"
+    APP_NAME: str = "Nexora"
     API_V1_PREFIX: str = "/api/v1"
 
     model_config = SettingsConfigDict(env_file=".env", case_sensitive=True)

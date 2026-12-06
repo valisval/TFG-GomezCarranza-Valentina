@@ -9,7 +9,7 @@ export default function AuthLayout({ title, subtitle, children, footer }) {
         <span className="flex h-8 w-8 items-center justify-center rounded-md bg-primary-800 text-white">
           <CheckIcon className="h-4 w-4" />
         </span>
-        <span className="text-lg font-bold text-slate-900">AbsenceFlow</span>
+        <span className="text-lg font-bold text-slate-900">Nexora</span>
       </Link>
 
       <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-8 shadow-sm">

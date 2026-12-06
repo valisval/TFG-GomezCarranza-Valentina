@@ -74,7 +74,7 @@ export default function Layout() {
             >
               <Menu size={20} strokeWidth={2.2} aria-hidden="true" />
             </button>
-            <span className="font-display text-[19px] font-bold tracking-[-0.02em] text-prussian">AbsenceFlow</span>
+            <span className="font-display text-[19px] font-bold tracking-[-0.02em] text-prussian">Nexora</span>
           </header>
         )}
 
